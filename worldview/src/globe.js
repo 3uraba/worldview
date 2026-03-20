@@ -1,0 +1,197 @@
+/**
+ * WORLDVIEW — Globe Module
+ * CesiumJS viewer setup with dark intelligence-dashboard styling
+ */
+import * as Cesium from 'cesium';
+import 'cesium/Build/Cesium/Widgets/widgets.css';
+
+/**
+ * Initialize the CesiumJS viewer with dark styling
+ * @returns {Cesium.Viewer} configured viewer instance
+ */
+export function createGlobe() {
+  // Use CartoDB dark_matter tiles — free, no API key, perfect for dark dashboard
+  const darkImagery = new Cesium.UrlTemplateImageryProvider({
+    url: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
+    credit: new Cesium.Credit('© CartoDB © OpenStreetMap contributors'),
+    minimumLevel: 0,
+    maximumLevel: 18,
+  });
+
+  const viewer = new Cesium.Viewer('cesium-container', {
+    // Imagery
+    baseLayer: new Cesium.ImageryLayer(darkImagery),
+
+    // Disable all default UI chrome
+    animation: false,
+    timeline: false,
+    fullscreenButton: false,
+    vrButton: false,
+    geocoder: false,
+    homeButton: false,
+    infoBox: false,
+    sceneModePicker: false,
+    selectionIndicator: false,
+    navigationHelpButton: false,
+    baseLayerPicker: false,
+    projectionPicker: false,
+
+    // Rendering
+    shadows: false,
+    shouldAnimate: true,
+    useBrowserRecommendedResolution: true,
+    requestRenderMode: false,
+    maximumRenderTimeChange: Infinity,
+
+    // Terrain — flat for now, can add Cesium World Terrain later
+    terrain: undefined,
+
+    // Sky
+    skyBox: false,
+    skyAtmosphere: new Cesium.SkyAtmosphere(),
+
+    // Scene
+    orderIndependentTranslucency: true,
+    contextOptions: {
+      webgl: {
+        alpha: true,
+        antialias: true,
+        preserveDrawingBuffer: true,
+      },
+    },
+  });
+
+  // ── Scene Configuration ──
+  const scene = viewer.scene;
+
+  // Dark background
+  scene.backgroundColor = Cesium.Color.fromCssColorString('#0a0e17');
+
+  // Atmosphere styling — subtle blue edge glow
+  if (scene.skyAtmosphere) {
+    scene.skyAtmosphere.hueShift = -0.05;
+    scene.skyAtmosphere.saturationShift = -0.4;
+    scene.skyAtmosphere.brightnessShift = -0.4;
+  }
+
+  // Globe styling
+  const globe = scene.globe;
+  globe.enableLighting = false;
+  globe.showGroundAtmosphere = true;
+  globe.atmosphereLightIntensity = 6.0;
+  globe.atmosphereRayleighCoefficient = new Cesium.Cartesian3(1.5e-6, 3.5e-6, 9.0e-6);
+  globe.atmosphereMieCoefficient = new Cesium.Cartesian3(2.0e-5, 2.0e-5, 2.0e-5);
+  globe.baseColor = Cesium.Color.fromCssColorString('#0a0e17');
+  globe.undergroundColor = Cesium.Color.fromCssColorString('#0a0e17');
+  globe.showSkirts = false;
+  globe.depthTestAgainstTerrain = true;
+
+  // ── Camera Configuration ──
+  const camera = viewer.camera;
+
+  // Set initial view — looking at Earth from a nice angle
+  camera.setView({
+    destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
+    orientation: {
+      heading: Cesium.Math.toRadians(0),
+      pitch: Cesium.Math.toRadians(-90),
+      roll: 0,
+    },
+  });
+
+  // Camera controls
+  scene.screenSpaceCameraController.enableRotate = true;
+  scene.screenSpaceCameraController.enableTranslate = true;
+  scene.screenSpaceCameraController.enableZoom = true;
+  scene.screenSpaceCameraController.enableTilt = true;
+  scene.screenSpaceCameraController.enableLook = true;
+
+  // Zoom constraints
+  scene.screenSpaceCameraController.minimumZoomDistance = 250; // ~250m minimum altitude
+  scene.screenSpaceCameraController.maximumZoomDistance = 50_000_000; // 50,000km max
+
+  // Smooth inertia
+  scene.screenSpaceCameraController.inertiaSpin = 0.9;
+  scene.screenSpaceCameraController.inertiaTranslate = 0.9;
+  scene.screenSpaceCameraController.inertiaZoom = 0.8;
+
+  // ── Fog for depth ──
+  scene.fog.enabled = true;
+  scene.fog.density = 2.0e-4;
+  scene.fog.minimumBrightness = 0.01;
+
+  // ── Remove sun/moon for cleaner look ──
+  scene.sun = undefined;
+  scene.moon = undefined;
+
+  // ── Star background ──
+  scene.skyBox = new Cesium.SkyBox({
+    sources: {
+      positiveX: createStarCanvas(),
+      negativeX: createStarCanvas(),
+      positiveY: createStarCanvas(),
+      negativeY: createStarCanvas(),
+      positiveZ: createStarCanvas(),
+      negativeZ: createStarCanvas(),
+    },
+  });
+
+  return viewer;
+}
+
+/**
+ * Generate a canvas with random stars for the skybox
+ */
+function createStarCanvas() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+
+  // Dark background
+  ctx.fillStyle = '#0a0e17';
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Stars
+  for (let i = 0; i < 200; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const radius = Math.random() * 1.2;
+    const brightness = 0.3 + Math.random() * 0.7;
+
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(200, 220, 255, ${brightness})`;
+    ctx.fill();
+  }
+
+  return canvas;
+}
+
+/**
+ * Fly the camera to a specific location
+ */
+export function flyTo(viewer, lon, lat, altitude = 1_000_000, duration = 2.0) {
+  viewer.camera.flyTo({
+    destination: Cesium.Cartesian3.fromDegrees(lon, lat, altitude),
+    orientation: {
+      heading: 0,
+      pitch: Cesium.Math.toRadians(-60),
+      roll: 0,
+    },
+    duration,
+    easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
+  });
+}
+
+/**
+ * Get the current camera position as lat/lon/alt
+ */
+export function getCameraPosition(viewer) {
+  const carto = viewer.camera.positionCartographic;
+  return {
+    lat: Cesium.Math.toDegrees(carto.latitude),
+    lon: Cesium.Math.toDegrees(carto.longitude),
+    alt: carto.height,
+  };
+}

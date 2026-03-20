@@ -1,0 +1,19 @@
+{
+  "name": "worldview",
+  "version": "1.0.0",
+  "description": "3D Geospatial Intelligence Dashboard",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "cesium": "^1.125.0",
+    "satellite.js": "^5.0.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0",
+    "vite-plugin-static-copy": "^2.2.0"
+  }
+}
