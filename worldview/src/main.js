@@ -145,6 +145,7 @@ function bindGlobalShortcuts(viewer) {
         // Reset camera to default view
         viewer._isInLandmarkMode = false; // Clear landmark mode
         viewer._isFlyingTo = false; // Clear flying flag
+        viewer._preLandmarkCameraState = null; // Clear stored camera state
         viewer.camera.flyTo({
           destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
           orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
