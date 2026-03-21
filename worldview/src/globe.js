@@ -89,6 +89,11 @@ export function createGlobe() {
   // ── Camera Configuration ──
   const camera = viewer.camera;
 
+  // Initialize landmark mode state
+  viewer._isInLandmarkMode = false;
+  viewer._isFlyingTo = false; // Track if currently in flyTo animation
+  viewer._landmarkTransitionThreshold = 500_000; // 500km threshold for transition
+
   // Set initial view — looking at Earth from a nice angle
   camera.setView({
     destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
@@ -97,6 +102,38 @@ export function createGlobe() {
       pitch: Cesium.Math.toRadians(-90),
       roll: 0,
     },
+  });
+
+  // Camera change listener for landmark mode transitions
+  camera.changed.addEventListener(() => {
+    // Don't trigger transitions during flyTo animations
+    if (viewer._isFlyingTo) return;
+
+    if (viewer._isInLandmarkMode) {
+      const position = camera.positionCartographic;
+      const altitude = position.height;
+
+      // If zoomed out beyond threshold, transition back to globe-center orbiting
+      if (altitude > viewer._landmarkTransitionThreshold) {
+        viewer._isInLandmarkMode = false;
+        viewer._isFlyingTo = true; // Prevent recursive triggering
+
+        // Smoothly transition to globe-center view
+        camera.flyTo({
+          destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
+          orientation: {
+            heading: Cesium.Math.toRadians(0),
+            pitch: Cesium.Math.toRadians(-90),
+            roll: 0,
+          },
+          duration: 3.0,
+          easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
+          complete: () => {
+            viewer._isFlyingTo = false;
+          },
+        });
+      }
+    }
   });
 
   // Camera controls
@@ -172,6 +209,10 @@ function createStarCanvas() {
  * Fly the camera to a specific location
  */
 export function flyTo(viewer, lon, lat, altitude = 1_000_000, duration = 2.0) {
+  // Set landmark navigation flag
+  viewer._isInLandmarkMode = true;
+  viewer._isFlyingTo = true;
+
   viewer.camera.flyTo({
     destination: Cesium.Cartesian3.fromDegrees(lon, lat, altitude),
     orientation: {
@@ -181,6 +222,10 @@ export function flyTo(viewer, lon, lat, altitude = 1_000_000, duration = 2.0) {
     },
     duration,
     easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
+    complete: () => {
+      // Clear flying flag when animation completes
+      viewer._isFlyingTo = false;
+    },
   });
 }
 
