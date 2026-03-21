@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WORLDVIEW — Geospatial Intelligence Dashboard</title>
+  <meta name="description" content="Real-time 3D geospatial intelligence dashboard with satellite tracking, flight monitoring, seismic activity, and surveillance feeds." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cesium.com/downloads/cesiumjs/releases/1.125/Build/Cesium/Widgets/widgets.css" />
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.125/Build/Cesium/Cesium.js"></script>
+  <script src="https://unpkg.com/satellite.js@5.0.0/dist/satellite.min.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-CDwEqRta.css">
+</head>
+<body>
+  <!-- ═══ GLOBE CONTAINER ═══ -->
+  <div id="cesium-container"></div>
+
+  <!-- ═══ HUD OVERLAY ═══ -->
+  <div id="hud-overlay">
+    <div id="hud-top-left">
+      <div class="hud-brand">
+        <span class="hud-brand-icon">◉</span>
+        <span class="hud-brand-text">WORLDVIEW</span>
+        <span class="hud-brand-version">v1.0</span>
+      </div>
+      <div class="hud-classification">UNCLASSIFIED // OPEN SOURCE INTELLIGENCE</div>
+    </div>
+    <div id="hud-top-right">
+      <div id="hud-clock" class="hud-data">--:--:-- UTC</div>
+      <div id="hud-coords" class="hud-data">LAT -- LON -- ALT --</div>
+      <div id="hud-zoom" class="hud-data">ALT --</div>
+    </div>
+    <div id="hud-bottom">
+      <div id="hud-object-count" class="hud-data">READY</div>
+    </div>
+  </div>
+
+  <!-- ═══ SIDEBAR ═══ -->
+  <div id="sidebar" class="sidebar-open">
+    <div id="sidebar-header">
+      <h2>CONTROL PANEL</h2>
+      <button id="sidebar-toggle" title="Toggle sidebar (Tab)">◀</button>
+    </div>
+    <div id="sidebar-content">
+      <div class="sidebar-section">
+        <h3 class="section-title">VISUAL MODE</h3>
+        <div class="style-presets">
+          <button class="preset-btn active" data-effect="default">DEFAULT</button>
+          <button class="preset-btn" data-effect="crt">CRT</button>
+          <button class="preset-btn" data-effect="nightvision">NIGHTVISION</button>
+          <button class="preset-btn" data-effect="thermal">THERMAL</button>
+        </div>
+      </div>
+      <div class="sidebar-section">
+        <h3 class="section-title">HOTSPOT NAV</h3>
+        <div id="hotspot-list" class="hotspot-list"></div>
+      </div>
+      <div class="sidebar-section">
+        <h3 class="section-title">SHORTCUTS</h3>
+        <div class="shortcuts-list">
+          <div class="shortcut"><kbd>Tab</kbd> Toggle sidebar</div>
+          <div class="shortcut"><kbd>1-9</kbd> Jump to city</div>
+          <div class="shortcut"><kbd>R</kbd> Reset camera</div>
+          <div class="shortcut"><kbd>F</kbd> Fullscreen</div>
+          <div class="shortcut"><kbd>Esc</kbd> Close panels</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ LOADING SCREEN ═══ -->
+  <div id="loading-screen">
+    <div class="loading-content">
+      <div class="loading-spinner"></div>
+      <div class="loading-text">INITIALIZING WORLDVIEW</div>
+      <div class="loading-subtext">Establishing data links...</div>
+      <div class="loading-progress">
+        <div id="loading-bar" class="loading-bar"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -33,8 +33,7 @@
       <div id="hud-zoom" class="hud-data">ALT --</div>
     </div>
     <div id="hud-bottom">
-      <div id="hud-layer-status"></div>
-      <div id="hud-object-count" class="hud-data">OBJECTS: --</div>
+      <div id="hud-object-count" class="hud-data">READY</div>
     </div>
   </div>
 
@@ -45,30 +44,6 @@
       <button id="sidebar-toggle" title="Toggle sidebar (Tab)">◀</button>
     </div>
     <div id="sidebar-content">
-      <div class="sidebar-section">
-        <h3 class="section-title">DATA LAYERS</h3>
-        <div class="layer-control" data-layer="satellites">
-          <label class="layer-toggle"><input type="checkbox" checked /><span class="toggle-slider"></span><span class="layer-name">🛰️ Satellites</span></label>
-          <input type="range" class="opacity-slider" min="0" max="100" value="100" />
-        </div>
-        <div class="layer-control" data-layer="flights">
-          <label class="layer-toggle"><input type="checkbox" checked /><span class="toggle-slider"></span><span class="layer-name">✈️ Flights</span></label>
-          <input type="range" class="opacity-slider" min="0" max="100" value="100" />
-          <label class="layer-flag"><input id="military-toggle" type="checkbox" /> Show military only</label>
-        </div>
-        <div class="layer-control" data-layer="earthquakes">
-          <label class="layer-toggle"><input type="checkbox" checked /><span class="toggle-slider"></span><span class="layer-name">🌋 Earthquakes</span></label>
-          <input type="range" class="opacity-slider" min="0" max="100" value="100" />
-        </div>
-        <div class="layer-control" data-layer="cctv">
-          <label class="layer-toggle"><input type="checkbox" checked /><span class="toggle-slider"></span><span class="layer-name">📷 CCTV Feeds</span></label>
-          <input type="range" class="opacity-slider" min="0" max="100" value="100" />
-        </div>
-        <div class="layer-control" data-layer="landmarks">
-          <label class="layer-toggle"><input type="checkbox" checked /><span class="toggle-slider"></span><span class="layer-name">📍 Landmarks</span></label>
-          <input type="range" class="opacity-slider" min="0" max="100" value="100" />
-        </div>
-      </div>
       <div class="sidebar-section">
         <h3 class="section-title">VISUAL MODE</h3>
         <div class="style-presets">
@@ -95,29 +70,6 @@
     </div>
   </div>
 
-  <!-- ═══ TOOLTIP ═══ -->
-  <div id="tooltip" class="hidden">
-    <div id="tooltip-header"></div>
-    <div id="tooltip-body"></div>
-  </div>
-
-  <!-- ═══ CCTV VIEWER PANEL ═══ -->
-  <div id="cctv-viewer" class="hidden">
-    <div id="cctv-header">
-      <span id="cctv-title">CAMERA FEED</span>
-      <button id="cctv-close">✕</button>
-    </div>
-    <div id="cctv-body">
-      <div id="cctv-scanlines"></div>
-      <img id="cctv-image" alt="CCTV Feed" />
-      <div id="cctv-no-signal" class="hidden">NO SIGNAL</div>
-      <div id="cctv-overlay">
-        <span id="cctv-timestamp"></span>
-        <span id="cctv-camera-id"></span>
-      </div>
-    </div>
-  </div>
-
   <!-- ═══ LOADING SCREEN ═══ -->
   <div id="loading-screen">
     <div class="loading-content">
@@ -130,6 +82,6 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script type="module" src="src/main.js"></script>
 </body>
 </html>

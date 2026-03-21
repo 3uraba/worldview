@@ -1,22 +1,7 @@
-/**
- * ╔══════════════════════════════════════════════════════╗
- * ║  WORLDVIEW — Geospatial Intelligence Dashboard      ║
- * ║  Consolidated Application (CDN-based)               ║
- * ╚══════════════════════════════════════════════════════╝
- * 
- * Dependencies loaded via CDN in index.html:
- *   - Cesium (window.Cesium)
- *   - satellite.js (window.satellite)
- */
-
-(function () {
-  'use strict';
-
-  // ═══════════════════════════════════════
-  // API CREDENTIALS
-  // ═══════════════════════════════════════
-
-  Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI3MjMzZjk2MC1jNGFmLTQxNGItODM3Zi1hYWJhNTIzYWNhNTAiLCJpZCI6NDA0NTAyLCJpYXQiOjE3NzM2NjI2OTZ9.DycErl2oi3bw_7h6zLjoZhN2AfVCdiQn-4j7MQNmSwg';
+// DEPRECATED: This file has been replaced by src/main.js
+// All layer functionality has been removed
+console.log('[WorldView] app.js is deprecated - using src/main.js instead');
+return; // Prevent execution of old code
 
   const OPENSKY_CLIENT_ID = 'charliecopperfield-api-client';
   const OPENSKY_CLIENT_SECRET = 'du7oVfs9uzfEVFdmbVa6v3UNc2vfSann';
