@@ -5,6 +5,25 @@
 import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 
+// Google Photorealistic 3D Tiles — city zoom only
+export let googleTileset = null;
+
+export async function initGoogle3DTiles(viewer) {
+  if (googleTileset) {
+    // Already initialized
+    return;
+  }
+
+  try {
+    googleTileset = await Cesium.Cesium3DTileset.fromIonAssetId(2275207);
+    googleTileset.show = false; // hidden until camera descends
+    viewer.scene.primitives.add(googleTileset);
+  } catch (err) {
+    console.warn('Google 3D Tiles unavailable:', err);
+    // App continues normally with CartoDB imagery
+  }
+}
+
 /**
  * Initialize the CesiumJS viewer with dark styling
  * @returns {Cesium.Viewer} configured viewer instance
@@ -228,6 +247,9 @@ export function createGlobe() {
       negativeZ: createStarCanvas(),
     },
   });
+
+  // Initialize Google 3D tiles (non-blocking)
+  initGoogle3DTiles(viewer);
 
   return viewer;
 }
