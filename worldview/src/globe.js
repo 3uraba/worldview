@@ -92,8 +92,9 @@ export function createGlobe() {
   // Initialize landmark mode state
   viewer._isInLandmarkMode = false;
   viewer._isFlyingTo = false; // Track if currently in flyTo animation
-  viewer._landmarkTransitionThreshold = 500_000; // 500km threshold for transition
+  viewer._landmarkTransitionThreshold = 2_000_000; // 2000km threshold for transition
   viewer._preLandmarkCameraState = null; // Store camera state before flying to landmark
+  viewer._isInitialized = false; // Track if viewer has finished initial setup
 
   // Set initial view — looking at Earth from a nice angle
   camera.setView({
@@ -104,6 +105,9 @@ export function createGlobe() {
       roll: 0,
     },
   });
+
+  // Mark viewer as initialized after initial setup
+  viewer._isInitialized = true;
 
   // Camera change listener for landmark mode transitions
   camera.changed.addEventListener(() => {
@@ -151,6 +155,37 @@ export function createGlobe() {
           });
         }
       }
+    }
+  });
+
+  // Camera change listener for altitude safeguard (40,000km limit)
+  camera.changed.addEventListener(() => {
+    // Don't trigger during flyTo animations or before initialization
+    if (viewer._isFlyingTo || !viewer._isInitialized) return;
+
+    const position = camera.positionCartographic;
+    const altitude = position.height;
+
+    // If altitude reaches or exceeds 40,000km, reset to default position
+    if (altitude >= 40_000_000) { // 40,000km = 40,000,000 meters
+      viewer._isFlyingTo = true; // Prevent other listeners from triggering
+
+      camera.flyTo({
+        destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
+        orientation: {
+          heading: Cesium.Math.toRadians(0),
+          pitch: Cesium.Math.toRadians(-90),
+          roll: 0,
+        },
+        duration: 2.0,
+        easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
+        complete: () => {
+          viewer._isFlyingTo = false;
+          // Clear landmark mode if active
+          viewer._isInLandmarkMode = false;
+          viewer._preLandmarkCameraState = null;
+        },
+      });
     }
   });
 
