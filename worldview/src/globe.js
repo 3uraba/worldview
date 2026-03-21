@@ -125,13 +125,14 @@ export function createGlobe() {
 
         // Smoothly transition back to the camera position before flying to landmark
         if (viewer._preLandmarkCameraState) {
+          camera.cancelFlight(); // Immediately cancel any ongoing flight
           camera.flyTo({
             destination: viewer._preLandmarkCameraState.position,
             orientation: {
               direction: viewer._preLandmarkCameraState.direction,
               up: viewer._preLandmarkCameraState.up,
             },
-            duration: 3.0,
+            duration: 5.0,
             easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
             complete: () => {
               viewer._isFlyingTo = false;
@@ -140,6 +141,7 @@ export function createGlobe() {
           });
         } else {
           // Fallback to default reset if no stored state (shouldn't happen)
+          camera.cancelFlight(); // Immediately cancel any ongoing flight
           camera.flyTo({
             destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
             orientation: {
@@ -147,7 +149,7 @@ export function createGlobe() {
               pitch: Cesium.Math.toRadians(-90),
               roll: 0,
             },
-            duration: 3.0,
+            duration: 5.0,
             easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
             complete: () => {
               viewer._isFlyingTo = false;
@@ -169,6 +171,7 @@ export function createGlobe() {
     // If altitude reaches or exceeds 40,000km, reset to default position
     if (altitude >= 40_000_000) { // 40,000km = 40,000,000 meters
       viewer._isFlyingTo = true; // Prevent other listeners from triggering
+      camera.cancelFlight(); // Immediately cancel any ongoing flight
 
       camera.flyTo({
         destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
@@ -177,7 +180,7 @@ export function createGlobe() {
           pitch: Cesium.Math.toRadians(-90),
           roll: 0,
         },
-        duration: 2.0,
+        duration: 4.0,
         easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
         complete: () => {
           viewer._isFlyingTo = false;
@@ -259,9 +262,23 @@ function createStarCanvas() {
 }
 
 /**
+ * Helper function to perform a smooth camera transition with immediate cancellation of ongoing flights
+ */
+function performCameraFlight(camera, options) {
+  // Immediately cancel any ongoing flight animation
+  camera.cancelFlight();
+  
+  // Start the new flight animation
+  camera.flyTo(options);
+}
+
+/**
  * Fly the camera to a specific location
  */
-export function flyTo(viewer, lon, lat, altitude = 1_000_000, duration = 2.0) {
+export function flyTo(viewer, lon, lat, altitude = 1_000_000, duration = 4.0) {
+  // Immediately cancel any ongoing flight
+  viewer.camera.cancelFlight();
+  
   // Store the current camera state before flying to landmark
   viewer._preLandmarkCameraState = {
     position: viewer.camera.position.clone(),
