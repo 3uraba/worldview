@@ -93,6 +93,7 @@ export function createGlobe() {
   viewer._isInLandmarkMode = false;
   viewer._isFlyingTo = false; // Track if currently in flyTo animation
   viewer._landmarkTransitionThreshold = 500_000; // 500km threshold for transition
+  viewer._preLandmarkCameraState = null; // Store camera state before flying to landmark
 
   // Set initial view — looking at Earth from a nice angle
   camera.setView({
@@ -118,20 +119,37 @@ export function createGlobe() {
         viewer._isInLandmarkMode = false;
         viewer._isFlyingTo = true; // Prevent recursive triggering
 
-        // Smoothly transition to globe-center view
-        camera.flyTo({
-          destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
-          orientation: {
-            heading: Cesium.Math.toRadians(0),
-            pitch: Cesium.Math.toRadians(-90),
-            roll: 0,
-          },
-          duration: 3.0,
-          easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
-          complete: () => {
-            viewer._isFlyingTo = false;
-          },
-        });
+        // Smoothly transition back to the camera position before flying to landmark
+        if (viewer._preLandmarkCameraState) {
+          camera.flyTo({
+            destination: viewer._preLandmarkCameraState.position,
+            orientation: {
+              direction: viewer._preLandmarkCameraState.direction,
+              up: viewer._preLandmarkCameraState.up,
+            },
+            duration: 3.0,
+            easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
+            complete: () => {
+              viewer._isFlyingTo = false;
+              viewer._preLandmarkCameraState = null; // Clear stored state
+            },
+          });
+        } else {
+          // Fallback to default reset if no stored state (shouldn't happen)
+          camera.flyTo({
+            destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
+            orientation: {
+              heading: Cesium.Math.toRadians(0),
+              pitch: Cesium.Math.toRadians(-90),
+              roll: 0,
+            },
+            duration: 3.0,
+            easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
+            complete: () => {
+              viewer._isFlyingTo = false;
+            },
+          });
+        }
       }
     }
   });
@@ -209,6 +227,14 @@ function createStarCanvas() {
  * Fly the camera to a specific location
  */
 export function flyTo(viewer, lon, lat, altitude = 1_000_000, duration = 2.0) {
+  // Store the current camera state before flying to landmark
+  viewer._preLandmarkCameraState = {
+    position: viewer.camera.position.clone(),
+    direction: viewer.camera.direction.clone(),
+    up: viewer.camera.up.clone(),
+    right: viewer.camera.right.clone(),
+  };
+
   // Set landmark navigation flag
   viewer._isInLandmarkMode = true;
   viewer._isFlyingTo = true;
