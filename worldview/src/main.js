@@ -5,18 +5,10 @@
  * ╚══════════════════════════════════════════════════════╝
  */
 
-import { createGlobe, flyTo } from './globe.js';
-import { LayerManager } from './layers/layer-manager.js';
-import { SatellitesLayer } from './layers/satellites.js';
-import { FlightsLayer } from './layers/flights.js';
-import { EarthquakesLayer } from './layers/earthquakes.js';
-import { CCTVLayer } from './layers/cctv.js';
-import { LandmarksLayer } from './layers/landmarks.js';
+import * as Cesium from 'cesium';
+import { createGlobe, flyTo, getCameraPosition } from './globe.js';
 import { PostProcessing } from './effects/post-processing.js';
-import { HUD } from './ui/hud.js';
-import { Sidebar } from './ui/sidebar.js';
-import { Tooltip } from './ui/tooltip.js';
-import { CCTVViewer } from './ui/cctv-viewer.js';
+import landmarkData from './data/landmarks.json';
 
 // ── Loading Screen ──
 const loadingBar = document.getElementById('loading-bar');
@@ -48,51 +40,24 @@ async function init() {
     // 2. Initialize post-processing
     updateLoading('Loading visual effects...', 0.25);
     const postProcessing = new PostProcessing(viewer);
+    updateLoading('Visual effects online', 0.3);
 
-    // 3. Set up layer manager
-    updateLoading('Preparing data layers...', 0.3);
-    const layerManager = new LayerManager(viewer);
+    // 3. Set up visual preset buttons
+    setupVisualPresets(postProcessing);
 
-    // Register all layers
-    layerManager.register('satellites', new SatellitesLayer());
-    layerManager.register('flights', new FlightsLayer());
-    layerManager.register('earthquakes', new EarthquakesLayer());
-    layerManager.register('cctv', new CCTVLayer());
-    layerManager.register('landmarks', new LandmarksLayer());
+    // 4. Set up landmark navigation
+    setupLandmarkNavigation(viewer);
 
-    // 4. Initialize layers sequentially with progress
-    await layerManager.initAll((layerId, status, progress) => {
-      const messages = {
-        satellites: 'Acquiring satellite telemetry...',
-        flights: 'Connecting to flight tracking network...',
-        earthquakes: 'Loading seismic monitoring data...',
-        cctv: 'Establishing surveillance feed links...',
-        landmarks: 'Mapping global hotspots...',
-      };
-      if (status === 'loading') {
-        updateLoading(messages[layerId] || `Loading ${layerId}...`, 0.3 + (progress || 0) * 0.5);
-      }
-    });
-    updateLoading('Data layers online', 0.85);
+    // 5. Bind global keyboard shortcuts
+    bindGlobalShortcuts(viewer);
 
-    // 5. Initialize UI
-    updateLoading('Activating heads-up display...', 0.9);
-    const hud = new HUD(viewer, layerManager);
-    const sidebar = new Sidebar(layerManager, postProcessing);
-    const tooltip = new Tooltip(viewer, layerManager);
-    const cctvViewer = new CCTVViewer();
-
-    // 6. Bind global keyboard shortcuts
-    bindGlobalShortcuts(viewer, layerManager);
+    // 6. Update HUD display
+    startHUDUpdates(viewer);
 
     // 7. Store globally for cross-module access
     window.__worldview = {
       viewer,
-      layerManager,
       postProcessing,
-      hud,
-      sidebar,
-      tooltip,
     };
 
     // Done!
@@ -114,7 +79,64 @@ async function init() {
   }
 }
 
-function bindGlobalShortcuts(viewer, layerManager) {
+function setupVisualPresets(postProcessing) {
+  document.querySelectorAll('.preset-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      postProcessing.setEffect(btn.dataset.effect);
+    });
+  });
+}
+
+function setupLandmarkNavigation(viewer) {
+  const list = document.getElementById('hotspot-list');
+  if (!list) return;
+
+  // Populate hotspot list
+  for (const lm of landmarkData) {
+    const item = document.createElement('div');
+    item.className = 'hotspot-item';
+    item.innerHTML = `
+      <span class="hotspot-item-name">${lm.name}</span>
+      ${lm.key ? `<span class="hotspot-item-key">${lm.key}</span>` : ''}
+    `;
+    item.addEventListener('click', () => {
+      flyTo(viewer, lm.lon, lm.lat, lm.zoom);
+    });
+    list.appendChild(item);
+  }
+}
+
+function startHUDUpdates(viewer) {
+  const clockEl = document.getElementById('hud-clock');
+  const coordsEl = document.getElementById('hud-coords');
+  const zoomEl = document.getElementById('hud-zoom');
+
+  const update = () => {
+    // Clock
+    const now = new Date();
+    const utc = now.toISOString().substring(11, 19);
+    if (clockEl) clockEl.textContent = `${utc} UTC`;
+
+    // Camera position
+    try {
+      const pos = getCameraPosition(viewer);
+      const lat = pos.lat.toFixed(4);
+      const lon = pos.lon.toFixed(4);
+      const altKm = (pos.alt / 1000).toFixed(1);
+      if (coordsEl) coordsEl.textContent = `LAT ${lat}  LON ${lon}`;
+      if (zoomEl) zoomEl.textContent = `ALT ${altKm} km`;
+    } catch {
+      // Camera not ready
+    }
+  };
+
+  update();
+  setInterval(update, 1000);
+}
+
+function bindGlobalShortcuts(viewer) {
   document.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
@@ -131,15 +153,53 @@ function bindGlobalShortcuts(viewer, layerManager) {
       case 'f':
         // Toggle fullscreen
         if (!document.fullscreenElement) {
-          document.documentElement.requestFullscreen();
+          document.documentElement.requestFullscreen().catch(() => {});
         } else {
           document.exitFullscreen();
         }
+        break;
+
+      // Landmark keyboard shortcuts (1-9, 0)
+      case '1':
+      case '2':
+      case '3':
+      case '4':
+      case '5':
+      case '6':
+      case '7':
+      case '8':
+      case '9':
+      case '0':
+        const keyMap = { '1': 0, '2': 1, '3': 2, '4': 3, '5': 4, '6': 5, '7': 6, '8': 7, '9': 8, '0': 9 };
+        const index = keyMap[e.key];
+        if (index < landmarkData.length) {
+          const lm = landmarkData[index];
+          flyTo(viewer, lm.lon, lm.lat, lm.zoom);
+        }
+        break;
+
+      // Sidebar toggle with Tab
+      case 'tab':
+        e.preventDefault();
+        const sidebar = document.getElementById('sidebar');
+        if (sidebar) {
+          sidebar.classList.toggle('sidebar-collapsed');
+          document.body.classList.toggle('sidebar-collapsed');
+          const toggleBtn = document.getElementById('sidebar-toggle');
+          if (toggleBtn) {
+            toggleBtn.textContent = sidebar.classList.contains('sidebar-collapsed') ? '▶' : '◀';
+          }
+        }
+        break;
+
+      // Close panels with Escape
+      case 'escape':
+        const cctvViewer = document.getElementById('cctv-viewer');
+        if (cctvViewer) cctvViewer.classList.add('hidden');
         break;
     }
   });
 }
 
 // ── Start ──
-import * as Cesium from 'cesium';
 init();
