@@ -6,7 +6,7 @@
  */
 
 import * as Cesium from 'cesium';
-import { createGlobe, flyTo, getCameraPosition } from './globe.js';
+import { createGlobe, flyTo, getCameraPosition, googleTileset, initGoogle3DTiles } from './globe.js';
 import { PostProcessing } from './effects/post-processing.js';
 import landmarkData from './data/landmarks.json';
 
@@ -41,6 +41,9 @@ async function init() {
     updateLoading('Loading visual effects...', 0.25);
     const postProcessing = new PostProcessing(viewer);
     updateLoading('Visual effects online', 0.3);
+
+    // 2a. Initialize Google 3D tiles (city zoom-level overlay)
+    await initGoogle3DTiles(viewer);
 
     // 3. Set up visual preset buttons
     setupVisualPresets(postProcessing);
@@ -112,6 +115,7 @@ function startHUDUpdates(viewer) {
   const clockEl = document.getElementById('hud-clock');
   const coordsEl = document.getElementById('hud-coords');
   const zoomEl = document.getElementById('hud-zoom');
+  const CITY_ZOOM_METRES = 80_000;
 
   const update = () => {
     // Clock
@@ -127,6 +131,7 @@ function startHUDUpdates(viewer) {
       const altKm = (pos.alt / 1000).toFixed(1);
       if (coordsEl) coordsEl.textContent = `LAT ${lat}  LON ${lon}`;
       if (zoomEl) zoomEl.textContent = `ALT ${altKm} km`;
+      if (googleTileset) googleTileset.show = pos.alt <= CITY_ZOOM_METRES;
     } catch {
       // Camera not ready
     }
