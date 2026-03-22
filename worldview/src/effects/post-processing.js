@@ -136,6 +136,7 @@ export class PostProcessing {
     this.timeUniform = { time: 0 };
 
     this.setupEffects();
+    this.setEffect('crt'); // Set CRT as default
     this.startTimeUpdate();
   }
 
