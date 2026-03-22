@@ -82,6 +82,17 @@ async function init() {
     // Hide loading screen with short delay for dramatic effect
     setTimeout(hideLoading, 600);
 
+    // Make sidebar hidden by default
+    const sidebar = document.getElementById('sidebar');
+    if (sidebar) {
+      sidebar.classList.add('sidebar-collapsed');
+      document.body.classList.add('sidebar-collapsed');
+    }
+
+    // Remove the toggle button since we use Tab key
+    const toggleBtn = document.getElementById('sidebar-toggle');
+    if (toggleBtn) toggleBtn.remove();
+
   } catch (err) {
     console.error('[WorldView] Initialization failed:', err);
     updateLoading(`ERROR: ${err.message}`, 0);
@@ -272,10 +283,6 @@ function bindGlobalShortcuts(viewer) {
         if (sidebar) {
           sidebar.classList.toggle('sidebar-collapsed');
           document.body.classList.toggle('sidebar-collapsed');
-          const toggleBtn = document.getElementById('sidebar-toggle');
-          if (toggleBtn) {
-            toggleBtn.textContent = sidebar.classList.contains('sidebar-collapsed') ? '▶' : '◀';
-          }
         }
         break;
 
