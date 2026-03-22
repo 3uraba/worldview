@@ -60,6 +60,17 @@ async function init() {
       postProcessing,
     };
 
+    // 8. CRT toggle
+    let crtEnabled = true; // CRT is on by default
+    document.getElementById('crt-toggle').addEventListener('click', () => {
+      crtEnabled = !crtEnabled;
+      const crtStage = window.__worldview.postProcessing.stages.crt;
+      crtStage.enabled = crtEnabled;
+      const button = document.getElementById('crt-toggle');
+      button.textContent = crtEnabled ? 'CRT ON' : 'CRT OFF';
+      button.classList.toggle('active');
+    });
+
     // Done!
     updateLoading('WORLDVIEW ONLINE', 1.0);
     console.log('[WorldView] ✓ All systems operational');
