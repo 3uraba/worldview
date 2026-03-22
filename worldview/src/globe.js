@@ -17,6 +17,7 @@ export async function initGoogle3DTiles(viewer) {
   try {
     googleTileset = await Cesium.Cesium3DTileset.fromIonAssetId(2275207);
     googleTileset.show = false; // hidden until camera descends
+    googleTileset.preloadWhenHidden = false; // initially no preloading
     viewer.scene.primitives.add(googleTileset);
   } catch (err) {
     console.warn('Google 3D Tiles unavailable:', err);
