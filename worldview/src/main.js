@@ -45,10 +45,7 @@ async function init() {
     // 2a. Initialize Google 3D tiles (city zoom-level overlay)
     await initGoogle3DTiles(viewer);
 
-    // 3. Set up visual preset buttons
-    setupVisualPresets(postProcessing);
-
-    // 4. Set up landmark navigation
+    // 3. Set up landmark navigation
     setupLandmarkNavigation(viewer);
 
     // 5. Bind global keyboard shortcuts
@@ -82,16 +79,6 @@ async function init() {
   }
 }
 
-function setupVisualPresets(postProcessing) {
-  document.querySelectorAll('.preset-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      postProcessing.setEffect(btn.dataset.effect);
-    });
-  });
-}
-
 function setupLandmarkNavigation(viewer) {
   const list = document.getElementById('hotspot-list');
   if (!list) return;
@@ -115,7 +102,26 @@ function startHUDUpdates(viewer) {
   const clockEl = document.getElementById('hud-clock');
   const coordsEl = document.getElementById('hud-coords');
   const zoomEl = document.getElementById('hud-zoom');
-  const CITY_ZOOM_METRES = 80_000;
+  const TILES_LOAD_METRES = 30_000;    // begin loading, stay hidden
+  const TILES_VISIBLE_METRES = 2_500;  // become visible
+
+  function updateTilesetState(altitudeMetres) {
+    if (!googleTileset) return;
+
+    if (altitudeMetres <= TILES_VISIBLE_METRES) {
+      // Below 2.5km — fully visible
+      googleTileset.show = true;
+      googleTileset.preloadWhenHidden = true;
+    } else if (altitudeMetres <= TILES_LOAD_METRES) {
+      // Between 2.5km and 30km — loading silently, not visible
+      googleTileset.show = false;
+      googleTileset.preloadWhenHidden = true;
+    } else {
+      // Above 30km — not loading, not visible
+      googleTileset.show = false;
+      googleTileset.preloadWhenHidden = false;
+    }
+  }
 
   const update = () => {
     // Clock
@@ -131,7 +137,7 @@ function startHUDUpdates(viewer) {
       const altKm = (pos.alt / 1000).toFixed(1);
       if (coordsEl) coordsEl.textContent = `LAT ${lat}  LON ${lon}`;
       if (zoomEl) zoomEl.textContent = `ALT ${altKm} km`;
-      if (googleTileset) googleTileset.show = pos.alt <= CITY_ZOOM_METRES;
+      updateTilesetState(pos.alt);
     } catch {
       // Camera not ready
     }
