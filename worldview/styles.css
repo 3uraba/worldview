@@ -319,6 +319,41 @@ body.sidebar-collapsed #hud-bottom {
   box-shadow: 0 0 10px var(--accent-cyan-glow), inset 0 0 10px var(--accent-cyan-glow);
 }
 
+.marker-btn {
+  padding: 8px 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 1px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  color: var(--text-secondary);
+  cursor: default;
+  transition: all var(--transition-fast);
+  text-align: center;
+  opacity: 0.4;
+  width: 100%;
+}
+
+.marker-btn:hover:not(.active) {
+  cursor: default;
+}
+
+.marker-btn.active {
+  cursor: pointer;
+  opacity: 1.0;
+  border-color: var(--border-active);
+  color: var(--text-primary);
+  background: var(--accent-cyan-glow);
+}
+
+.marker-btn.active:hover {
+  border-color: var(--accent-cyan);
+  color: var(--accent-cyan);
+  background: var(--accent-cyan-glow);
+  box-shadow: 0 0 10px var(--accent-cyan-glow), inset 0 0 10px var(--accent-cyan-glow);
+}
+
 .filter-row {
   margin: 8px 0 4px;
   display: grid;

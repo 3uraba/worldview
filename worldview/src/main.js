@@ -8,6 +8,7 @@
 import * as Cesium from 'cesium';
 import { createGlobe, flyTo, getCameraPosition, googleTileset, initGoogle3DTiles } from './globe.js';
 import { PostProcessing } from './effects/post-processing.js';
+import { setMarker, flyToMarker, hasMarker, reclampMarker, restoreMarker } from './layers/user-marker.js';
 import landmarkData from './data/landmarks.json';
 
 // ── Loading Screen ──
@@ -47,6 +48,9 @@ async function init() {
 
     // 3. Set up landmark navigation
     setupLandmarkNavigation(viewer);
+
+    // 4. Set up user marker system
+    setupUserMarker(viewer);
 
     // 5. Bind global keyboard shortcuts
     bindGlobalShortcuts(viewer);
@@ -90,9 +94,46 @@ async function init() {
   }
 }
 
+function setupUserMarker(viewer) {
+  // Double-click to place marker
+  viewer.screenSpaceEventHandler.setInputAction((click) => {
+    let cartesian = viewer.scene.pickPosition(click.position);
+
+    // Fallback if pickPosition is undefined (terrain depth unavailable)
+    if (!Cesium.defined(cartesian)) {
+      const pickRay = viewer.camera.getPickRay(click.position);
+      cartesian = viewer.scene.globe.pick(pickRay, viewer.scene);
+    }
+
+    if (Cesium.defined(cartesian)) {
+      setMarker(cartesian);
+      // Update hotspot nav marker entry active state
+      const markerItem = document.getElementById('hotspot-marker-item');
+      if (markerItem) {
+        markerItem.classList.add('active');
+      }
+    }
+  }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
+}
+
 function setupLandmarkNavigation(viewer) {
   const list = document.getElementById('hotspot-list');
   if (!list) return;
+
+  // Marker quick-visit in hotspot nav
+  const markerItem = document.createElement('div');
+  markerItem.id = 'hotspot-marker-item';
+  markerItem.className = 'hotspot-item';
+  markerItem.innerHTML = `
+    <span class="hotspot-item-name">Marker</span>
+    <span class="hotspot-item-key">M</span>
+  `;
+  markerItem.addEventListener('click', () => {
+    if (hasMarker()) {
+      flyToMarker();
+    }
+  });
+  list.appendChild(markerItem);
 
   // Populate hotspot list
   for (const lm of landmarkData) {
@@ -116,21 +157,35 @@ function startHUDUpdates(viewer) {
   const TILES_LOAD_METRES = 30_000;    // begin loading, stay hidden
   const TILES_VISIBLE_METRES = 2_500;  // become visible
 
+  let tilesWereVisible = false;
+
   function updateTilesetState(altitudeMetres) {
     if (!googleTileset) return;
 
-    if (altitudeMetres <= TILES_VISIBLE_METRES) {
-      // Below 2.5km — fully visible
+    const shouldBeVisible = altitudeMetres <= TILES_VISIBLE_METRES;
+    const shouldLoad = altitudeMetres <= TILES_LOAD_METRES;
+
+    if (shouldBeVisible) {
       googleTileset.show = true;
       googleTileset.preloadWhenHidden = true;
-    } else if (altitudeMetres <= TILES_LOAD_METRES) {
-      // Between 2.5km and 30km — loading silently, not visible
+
+      // Tiles just became visible — re-clamp marker to tile surface
+      if (!tilesWereVisible && hasMarker()) {
+        reclampMarker();
+      }
+      tilesWereVisible = true;
+
+    } else if (shouldLoad) {
       googleTileset.show = false;
       googleTileset.preloadWhenHidden = true;
+      if (tilesWereVisible && hasMarker()) restoreMarker();
+      tilesWereVisible = false;
+
     } else {
-      // Above 30km — not loading, not visible
       googleTileset.show = false;
       googleTileset.preloadWhenHidden = false;
+      if (tilesWereVisible && hasMarker()) restoreMarker();
+      tilesWereVisible = false;
     }
   }
 
@@ -184,6 +239,11 @@ function bindGlobalShortcuts(viewer) {
         } else {
           document.exitFullscreen();
         }
+        break;
+
+      case 'm':
+        // Fly to marker
+        flyToMarker();
         break;
 
       // Landmark keyboard shortcuts (1-9, 0)

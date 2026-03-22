@@ -5,6 +5,9 @@
 import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 
+// Module-level viewer export
+export let viewer;
+
 // Google Photorealistic 3D Tiles — city zoom only
 export let googleTileset = null;
 
@@ -38,7 +41,7 @@ export function createGlobe() {
     maximumLevel: 18,
   });
 
-  const viewer = new Cesium.Viewer('cesium-container', {
+  viewer = new Cesium.Viewer('cesium-container', {
     // Imagery
     baseLayer: new Cesium.ImageryLayer(darkImagery),
 
