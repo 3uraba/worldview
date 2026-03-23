@@ -21,6 +21,29 @@ export async function initGoogle3DTiles(viewer) {
     googleTileset = await Cesium.Cesium3DTileset.fromIonAssetId(2275207);
     googleTileset.show = false; // hidden until camera descends
     googleTileset.preloadWhenHidden = false; // initially no preloading
+
+    // Limit how many tiles Cesium loads simultaneously
+    googleTileset.maximumScreenSpaceError = 24;
+    // Default is 16 — higher = less detail loaded, far less memory used
+    // 24 is still visually good at city zoom but much lighter on hardware
+
+    // Hard cap on GPU memory used by this tileset
+    googleTileset.maximumMemoryUsage = 256;
+    // In megabytes. Default is 512MB. 256MB is safe for low-end machines.
+    // Cesium will evict tiles exceeding this limit rather than crash.
+
+    // Reduce simultaneous tile requests
+    googleTileset.maximumSimultaneousTileLoads = 6;
+    // Default is 20. Reducing this slows initial load but prevents memory spikes
+    // when the camera moves quickly into a new area.
+
+    // Skip loading intermediate detail levels — jump straight to appropriate LOD
+    googleTileset.skipLevelOfDetail = true;
+    googleTileset.skipScreenSpaceErrorFactor = 16;
+    googleTileset.skipLevels = 1;
+    // These settings reduce the number of intermediate tiles loaded during
+    // a zoom transition, which is exactly when the crash happens.
+
     viewer.scene.primitives.add(googleTileset);
   } catch (err) {
     console.warn('Google 3D Tiles unavailable:', err);
@@ -108,6 +131,11 @@ export function createGlobe() {
   globe.undergroundColor = Cesium.Color.fromCssColorString('#0a0e17');
   globe.showSkirts = false;
   globe.depthTestAgainstTerrain = true;
+
+  // Reduce the Cesium scene's global tile cache
+  globe.tileCacheSize = 50;
+  // Default is 100. Halving this frees significant memory at globe zoom
+  // where the CartoDB imagery tiles also accumulate.
 
   // ── Camera Configuration ──
   const camera = viewer.camera;
