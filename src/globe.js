@@ -12,6 +12,14 @@ export let viewer;
 export let googleTileset = null;
 let googleTilesetPromise = null;
 
+export function hideGoogleTilesForFlight() {
+  if (!googleTileset) return;
+
+  googleTileset.show = false;
+  googleTileset.preloadWhenHidden = false;
+  googleTileset.trimLoadedTiles();
+}
+
 export async function initGoogle3DTiles(viewer) {
   if (googleTileset) {
     // Already initialized
@@ -192,6 +200,7 @@ export function createGlobe() {
       if (altitude > viewer._landmarkTransitionThreshold) {
         viewer._isInLandmarkMode = false;
         viewer._isFlyingTo = true; // Prevent recursive triggering
+        hideGoogleTilesForFlight();
 
         // Smoothly transition back to the camera position before flying to landmark
         if (viewer._preLandmarkCameraState) {
@@ -242,6 +251,7 @@ export function createGlobe() {
     if (altitude >= 40_000_000) { // 40,000km = 40,000,000 meters
       viewer._isFlyingTo = true; // Prevent other listeners from triggering
       camera.cancelFlight(); // Immediately cancel any ongoing flight
+      hideGoogleTilesForFlight();
 
       camera.flyTo({
         destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
@@ -348,6 +358,7 @@ function performCameraFlight(camera, options) {
 export function flyTo(viewer, lon, lat, altitude = 1_000_000, duration = 4.0) {
   // Immediately cancel any ongoing flight
   viewer.camera.cancelFlight();
+  hideGoogleTilesForFlight();
   
   // Store the current camera state before flying to landmark
   viewer._preLandmarkCameraState = {
