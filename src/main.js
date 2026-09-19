@@ -52,10 +52,16 @@ async function init() {
     // 4. Set up user marker system
     setupUserMarker(viewer);
 
-    // 5. Bind global keyboard shortcuts
+    // 5. Bind sidebar button interaction
+    const sidebarToggle = document.getElementById('sidebar-toggle');
+    if (sidebarToggle) {
+      sidebarToggle.addEventListener('click', toggleSidebar);
+    }
+
+    // 6. Bind global keyboard shortcuts
     bindGlobalShortcuts(viewer);
 
-    // 6. Update HUD display
+    // 7. Update HUD display
     startHUDUpdates(viewer);
 
     // 7. Store globally for cross-module access
@@ -91,6 +97,19 @@ async function init() {
       loadingSubtext.textContent = `${err.message}. Check console for details.`;
       loadingSubtext.style.color = '#ff1744';
     }
+  }
+}
+
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  if (!sidebar) return;
+
+  sidebar.classList.toggle('sidebar-collapsed');
+  document.body.classList.toggle('sidebar-collapsed');
+
+  const toggleBtn = document.getElementById('sidebar-toggle');
+  if (toggleBtn) {
+    toggleBtn.textContent = sidebar.classList.contains('sidebar-collapsed') ? '▶' : '◀';
   }
 }
 
@@ -246,6 +265,17 @@ function bindGlobalShortcuts(viewer) {
         flyToMarker();
         break;
 
+      case 'x':
+        // Toggle CRT effect
+        const crtToggleBtn = document.getElementById('crt-toggle');
+        const crtStage = window.__worldview?.postProcessing?.stages?.crt;
+        if (crtToggleBtn && crtStage) {
+          crtStage.enabled = !crtStage.enabled;
+          crtToggleBtn.textContent = crtStage.enabled ? 'CRT ON' : 'CRT OFF';
+          crtToggleBtn.classList.toggle('active', crtStage.enabled);
+        }
+        break;
+
       // Landmark keyboard shortcuts (1-9, 0)
       case '1':
       case '2':
@@ -268,21 +298,7 @@ function bindGlobalShortcuts(viewer) {
       // Sidebar toggle with Tab
       case 'tab':
         e.preventDefault();
-        const sidebar = document.getElementById('sidebar');
-        if (sidebar) {
-          sidebar.classList.toggle('sidebar-collapsed');
-          document.body.classList.toggle('sidebar-collapsed');
-          const toggleBtn = document.getElementById('sidebar-toggle');
-          if (toggleBtn) {
-            toggleBtn.textContent = sidebar.classList.contains('sidebar-collapsed') ? '▶' : '◀';
-          }
-        }
-        break;
-
-      // Close panels with Escape
-      case 'escape':
-        const cctvViewer = document.getElementById('cctv-viewer');
-        if (cctvViewer) cctvViewer.classList.add('hidden');
+        toggleSidebar();
         break;
     }
   });
