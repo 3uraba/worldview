@@ -361,8 +361,10 @@ export function flyTo(viewer, lon, lat, altitude = 1_000_000, duration = 4.0) {
   viewer._isInLandmarkMode = true;
   viewer._isFlyingTo = true;
 
+  const destinationLatitude = lat - (Math.min(Math.max(altitude * 0.25, 150), 1_000) / Cesium.Ellipsoid.WGS84.maximumRadius);
+
   viewer.camera.flyTo({
-    destination: Cesium.Cartesian3.fromDegrees(lon, lat, altitude),
+    destination: Cesium.Cartesian3.fromDegrees(lon, destinationLatitude, altitude),
     orientation: {
       heading: 0,
       pitch: Cesium.Math.toRadians(-60),
