@@ -95,18 +95,25 @@ export function setMarker(cartesian) {
 export function flyToMarker() {
   if (!markerPosition || savedAltitude === null) return;
 
-  // Disable landmark mode transition during marker flight
-  if (viewer._isInLandmarkMode) {
-    viewer._isInLandmarkMode = false;
-    viewer._preLandmarkCameraState = null;
-  }
+  // Store the camera state so zooming out can return to the pre-marker view.
+  viewer._preLandmarkCameraState = {
+    position: viewer.camera.position.clone(),
+    direction: viewer.camera.direction.clone(),
+    up: viewer.camera.up.clone(),
+    right: viewer.camera.right.clone(),
+  };
+  viewer._isInLandmarkMode = true;
 
   viewer._isFlyingTo = true;
+
+  const destinationLatitude = placedWithPhotorealisticTiles
+    ? markerPosition.latitude - (Math.min(Math.max(savedAltitude * 0.25, 150), 1_000) / Cesium.Ellipsoid.WGS84.maximumRadius)
+    : markerPosition.latitude;
 
   viewer.camera.flyTo({
     destination: Cesium.Cartesian3.fromRadians(
       markerPosition.longitude,
-      markerPosition.latitude,
+      destinationLatitude,
       savedAltitude
     ),
     orientation: placedWithPhotorealisticTiles
