@@ -248,6 +248,12 @@ body.sidebar-collapsed #hud-bottom {
   border-bottom: 1px solid var(--border-color);
 }
 
+.sidebar-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 #sidebar-header h2 {
   font-family: var(--font-mono);
   font-size: 12px;
@@ -256,7 +262,10 @@ body.sidebar-collapsed #hud-bottom {
   color: var(--accent-cyan);
 }
 
-#sidebar-toggle {
+#sidebar-toggle,
+.icon-btn,
+.keybind-button,
+.settings-close {
   background: none;
   border: 1px solid var(--border-color);
   color: var(--text-secondary);
@@ -272,10 +281,74 @@ body.sidebar-collapsed #hud-bottom {
   pointer-events: auto;
 }
 
-#sidebar-toggle:hover {
+#sidebar-toggle:hover,
+.icon-btn:hover,
+.keybind-button:hover,
+.settings-close:hover,
+.icon-btn.active {
   border-color: var(--border-active);
   color: var(--accent-cyan);
   background: var(--accent-cyan-glow);
+}
+
+.settings-panel {
+  margin: 12px 12px 0;
+  padding: 10px 10px 8px;
+  background: rgba(10, 14, 23, 0.7);
+  border: 1px solid var(--border-color);
+  border-radius: var(--border-radius);
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+
+.settings-panel.hidden {
+  display: none;
+}
+
+.settings-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 2px;
+  color: var(--text-secondary);
+}
+
+.settings-close {
+  width: 20px;
+  height: 20px;
+  font-size: 14px;
+}
+
+.keybind-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.keybind-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+
+.keybind-button {
+  width: auto;
+  min-width: 62px;
+  padding: 0 8px;
+  font-size: 9px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.keybind-button.is-capturing {
+  color: var(--accent-cyan);
+  border-color: var(--border-active);
 }
 
 #sidebar-content {
