@@ -178,7 +178,7 @@ them into the live path or remove them to reduce ambiguity.
 
 - The repository is licensed under the [MIT License](LICENSE).
 - `.env` and other `.env.*` files are ignored; `.env.example` contains only an
-  empty token placeholder.
+  empty Cesium Ion token placeholder.
 - `credentials.json` is ignored and must never be committed.
 - The optional Cesium Ion token is a browser-exposed credential, so it should be
   restricted to the deployed origins in Cesium Ion and rotated if exposed.

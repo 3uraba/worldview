@@ -83,7 +83,7 @@ export async function initGoogle3DTiles(viewer) {
  * @returns {Cesium.Viewer} configured viewer instance
  */
 export function createGlobe() {
-  // Use CartoDB dark_matter tiles — free, no API key, perfect for dark dashboard
+  // Use CartoDB Dark Matter tiles.
   const darkImagery = new Cesium.UrlTemplateImageryProvider({
     url: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
     credit: new Cesium.Credit('© CartoDB © OpenStreetMap contributors'),
