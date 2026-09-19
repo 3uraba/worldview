@@ -157,9 +157,9 @@ This is simple and appropriate for the current small application, but the viewer
 - **Night vision shader:** Converts the image to luminance and maps it to green, with noise, vignette, and scanlines.
 - **Thermal shader:** Converts luminance to a blue/magenta/red/yellow thermal palette with shimmer and noise.
 - **Bloom:** Uses Cesium's built-in bloom stage with different brightness and contrast values per effect.
-- **CRT toggle:** The active sidebar contains a CRT ON/OFF button.
+- **CRT toggle:** The CRT effect is enabled by default and can be toggled with the `X` keyboard shortcut.
 
-Only CRT has an active UI control. The other shader presets are available programmatically through `window.__worldview.postProcessing.setEffect(...)`.
+The other shader presets are available programmatically through `window.__worldview.postProcessing.setEffect(...)`.
 
 ### Google 3D Tiles
 
