@@ -3,7 +3,7 @@
  * Allows user to drop a single marker on the globe and fly back to it
  */
 import * as Cesium from 'cesium';
-import { googleTileset, viewer } from '../globe.js';
+import { googleTileset, hideGoogleTilesForFlight, viewer } from '../globe.js';
 
 let markerEntity = null;
 let markerPosition = null; // Cesium.Cartographic
@@ -96,6 +96,7 @@ export function flyToMarker() {
   if (!markerPosition || savedAltitude === null) return;
 
   // Store the camera state so zooming out can return to the pre-marker view.
+  hideGoogleTilesForFlight();
   viewer._preLandmarkCameraState = {
     position: viewer.camera.position.clone(),
     direction: viewer.camera.direction.clone(),

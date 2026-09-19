@@ -6,7 +6,7 @@
  */
 
 import * as Cesium from 'cesium';
-import { createGlobe, flyTo, getCameraPosition, googleTileset, initGoogle3DTiles } from './globe.js';
+import { createGlobe, flyTo, getCameraPosition, googleTileset, hideGoogleTilesForFlight, initGoogle3DTiles } from './globe.js';
 import { PostProcessing } from './effects/post-processing.js';
 import { setMarker, flyToMarker, hasMarker, reclampMarker, restoreMarker } from './layers/user-marker.js';
 import landmarkData from './data/landmarks.json';
@@ -238,6 +238,7 @@ function bindGlobalShortcuts(viewer) {
         viewer._isInLandmarkMode = false; // Clear landmark mode
         viewer._isFlyingTo = false; // Clear flying flag
         viewer._preLandmarkCameraState = null; // Clear stored camera state
+        hideGoogleTilesForFlight();
         viewer.camera.flyTo({
           destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
           orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
