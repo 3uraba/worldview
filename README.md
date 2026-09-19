@@ -184,4 +184,4 @@ Availability, usage limits, token permissions, and service terms can affect the 
 
 ## License
 
-The repository does not currently include a license file. Add one before publishing or redistributing the project.
+WorldView is released under the [MIT License](LICENSE).
