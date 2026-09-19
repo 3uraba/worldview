@@ -1,39 +1,46 @@
 # WorldView
 
-WorldView is a browser-based 3D globe viewer built with CesiumJS. It presents a dark geospatial navigation console for exploring a global basemap, jumping to curated city landmarks, placing a personal marker, and inspecting camera telemetry.
+WorldView is a browser-based 3D globe viewer built with CesiumJS. It presents a dark geospatial navigation console for exploring a global basemap, jumping to curated city landmarks, placing a personal marker, and viewing camera telemetry.
 
-The current application is a focused visualization tool. It is not yet a live intelligence platform: satellite tracking, aircraft tracking, CCTV feeds, earthquakes, weather, and cross-layer analysis are not part of the active runtime.
+The active application is a focused visualization and navigation tool. Satellite tracking, aircraft tracking, CCTV feeds, earthquakes, weather, and cross-layer analysis are not part of the current runtime.
 
 ## Current Features
 
 - CesiumJS 3D globe with CartoDB Dark Matter imagery.
-- CartoDB/OpenStreetMap attribution shown by the basemap provider.
-- Procedural starfield, atmospheric styling, fog, and a reduced Cesium interface.
-- Navigation to 20 predefined cities from the sidebar or number keys `1`-`9` and `0`.
+- CartoDB/OpenStreetMap attribution from the basemap provider.
+- Atmospheric styling, fog, procedural starfield, and reduced Cesium interface chrome.
+- Navigation to 20 predefined cities from the sidebar or configured keyboard shortcuts.
+- Landmark flights with an angled arrival view and a small offset behind the target so city labels remain visible.
+- Automatic restoration of the pre-landmark camera view when zooming back out beyond the landmark transition threshold.
 - Double-click placement of one personal marker on the globe.
 - `M` or the sidebar marker entry flies back to the saved marker.
+- Marker coordinate label with visibility and photorealistic-tile surface correction.
 - HUD displaying UTC time, camera latitude/longitude, and altitude.
-- CRT post-processing effect, enabled by default and toggleable from the sidebar or with `X`.
-- Optional Google Photorealistic 3D Tiles through Cesium Ion at city-level zoom.
+- CRT post-processing effect, enabled by default and toggleable with `X`.
+- Optional Google Photorealistic 3D Tiles through Cesium Ion for city-level detail.
 - Loading progress and an initialization error state.
 
 ## Controls
 
-| Key | Action |
+| Key or action | Function |
 | --- | --- |
 | `Tab` | Toggle the sidebar |
-| `1`-`9`, `0` | Fly to the first ten landmarks |
 | `M` | Fly to the personal marker |
 | `R` | Reset the camera |
 | `F` | Toggle fullscreen |
-| `X` | Toggle CRT effect |
+| `X` | Toggle the CRT effect |
 | Double-click | Place or replace the personal marker |
+
+City shortcuts are data-driven. The first ten landmarks currently use `1`-`9` and `0`; the remaining landmarks have example letter keys. Any landmark can be assigned a different key in `src/data/landmarks.json`.
+
+Reserved controls are `R`, `F`, `M`, `X`, and `Tab`. Leave `key` unset for a landmark without a keyboard shortcut.
 
 ## Technology
 
 - Vanilla JavaScript using ES modules
 - CesiumJS `^1.125.0`
 - Vite `^6.2.0`
+- `vite-plugin-static-copy` for Cesium runtime assets
 - CartoDB Dark Matter raster tiles
 - Optional Cesium Ion Google Photorealistic 3D Tiles
 - `satellite.js` is installed for planned work but is not used by the active application
@@ -54,7 +61,7 @@ npm run dev
 
 Open the local URL printed by Vite, normally `http://localhost:5173`.
 
-Build the static production site with:
+Build the production site with:
 
 ```bash
 npm run build
@@ -84,27 +91,44 @@ Set this value in `.env`:
 VITE_CESIUM_ION_TOKEN=your_cesium_ion_token
 ```
 
-Restart Vite after changing the environment file. The token is sent to the browser because Cesium loads the tiles directly, so restrict the token to the deployed site origins in Cesium Ion. The app continues to run with the CartoDB globe when the token is missing, invalid, unauthorized for the asset, or unavailable due to network failure.
+Restart Vite after changing the environment file. The token is sent to the browser because Cesium loads the tiles directly, so restrict it to the deployed site origins in Cesium Ion.
 
-The 3D tiles are preloaded below approximately 30 km and become visible below approximately 2.5 km. They are not expected to appear while viewing the globe at high altitude.
+The app continues to run with the CartoDB globe when the token is missing, invalid, unauthorized for the asset, or unavailable due to a network failure. The tiles begin preloading below approximately 30 km and become visible below approximately 2.5 km.
 
-## External Services and Attribution
+## Landmark Configuration
 
-- CartoDB supplies the Dark Matter basemap. Its attribution/watermark is intentionally retained in the Cesium imagery layer.
-- OpenStreetMap contributors are credited through the CartoDB imagery credit.
-- Cesium Ion supplies the optional photorealistic 3D tiles.
-- Google Fonts are loaded by `index.html` for the interface typography.
+Landmarks are stored in `src/data/landmarks.json`:
 
-Availability, usage limits, token permissions, and terms for these services are outside the application and can affect the displayed map or city detail.
+```json
+{
+  "name": "Custom City",
+  "lat": 40.7128,
+  "lon": -73.9960,
+  "zoom": 10000,
+  "key": "h",
+  "region": "Custom Region"
+}
+```
+
+Fields:
+
+- `name`: Display name.
+- `lat`: Latitude in degrees.
+- `lon`: Longitude in degrees.
+- `zoom`: Camera altitude in meters.
+- `key`: Optional keyboard shortcut.
+- `region`: Region metadata.
+
+The active entry point reads this data to populate the sidebar and bind city shortcuts. `src/layers/landmarks.js` is a reusable landmark entity layer, but it is not currently instantiated by the active entry point.
 
 ## Project Structure
 
 ```text
-index.html                 HTML shell and UI containers
+index.html                 HTML shell and active UI containers
 styles.css                 Active application stylesheet
 vite.config.js             Vite and Cesium static-asset configuration
 src/
-  main.js                  Application initialization and event wiring
+  main.js                  Active initialization and event wiring
   globe.js                 Cesium viewer, camera, basemap, and 3D tiles
   effects/
     post-processing.js     CRT and other shader implementations
@@ -112,33 +136,41 @@ src/
     user-marker.js         Personal marker placement and navigation
     landmarks.js           Reusable landmark layer groundwork
   data/
-    landmarks.json         Curated landmark coordinates and metadata
-    cctv-feeds.json        Unused CCTV feed definitions
+    landmarks.json        Curated landmark coordinates and metadata
+    cctv-feeds.json       Unused CCTV feed definitions
   ui/
-    hud.js                 Reusable HUD groundwork
+    hud.js                Reusable HUD groundwork
     sidebar.js             Reusable sidebar groundwork
     tooltip.js             Reusable tooltip groundwork
     cctv-viewer.js         Unused CCTV viewer shell
 ```
 
-The active entry point is `src/main.js`. Some layer and UI modules are exploratory groundwork and are not imported by the active entry point.
+The active entry point is `src/main.js`. Several layer and UI modules are exploratory groundwork and are not imported by the active entry point.
 
 ## Architecture Notes
 
-- `src/main.js` creates the viewer, starts the post-processing manager, wires landmark navigation and marker placement, binds shortcuts, and updates the HUD.
-- `src/globe.js` configures Cesium, CartoDB imagery, camera limits, atmospheric styling, the procedural skybox, and optional Ion tiles.
-- `src/layers/user-marker.js` maintains the single marker and handles visibility, occlusion, and 3D tile surface correction.
-- `src/effects/post-processing.js` contains the shader stages. CRT is the only effect currently exposed in the active sidebar.
-- `src/data/landmarks.json` drives the landmark list and navigation targets.
+- `src/main.js` creates the viewer, starts post-processing, initializes optional Google tiles, wires landmark navigation and marker placement, binds shortcuts, and updates the HUD.
+- `src/globe.js` configures Cesium, CartoDB imagery, atmosphere, camera limits, landmark camera flights, and optional Ion tiles.
+- `src/layers/user-marker.js` maintains the single marker, handles placement and occlusion, reclamps it to photorealistic tile surfaces, and restores the original position when those tiles hide.
+- `src/effects/post-processing.js` contains the CRT, night-vision, and thermal shader stages. CRT is the only effect exposed by an active keyboard shortcut.
+- State is held in module variables, Cesium entities, mutable viewer properties, DOM state, and `window.__worldview`.
+
+## External Services and Attribution
+
+- CartoDB supplies the Dark Matter basemap.
+- OpenStreetMap contributors are credited through the CartoDB imagery credit.
+- Cesium Ion supplies the optional photorealistic 3D tiles.
+- Google Fonts are loaded by `index.html` for interface typography.
+
+Availability, usage limits, token permissions, and service terms can affect the displayed map or city detail.
 
 ## Known Limitations
 
 - There are no automated tests yet.
 - The application has no backend, authentication, database, or server-side proxy.
-- Authenticated or rate-limited data providers should not be called directly from the browser with unrestricted credentials.
-- The active app does not render live satellites, flights, CCTV, earthquakes, or other intelligence data layers.
-- Google Photorealistic 3D Tiles require a valid Ion token and appropriate asset access; the CartoDB basemap does not provide that access.
-- Cesium produces a large production bundle. Vite may report a chunk-size warning during the build.
+- Live satellites, flights, CCTV, earthquakes, weather, and other intelligence layers are not active features.
+- Google Photorealistic 3D Tiles require a valid Ion token and appropriate asset access.
+- Cesium produces a large production bundle, so Vite may report a chunk-size warning during the build.
 - Generated `dist/` files may be present in the repository; rebuild them with `npm run build` before deployment.
 
 ## Deployment Checklist
@@ -148,7 +180,7 @@ The active entry point is `src/main.js`. Some layer and UI modules are explorato
 3. Configure `VITE_CESIUM_ION_TOKEN` in the build environment.
 4. Run `npm run build`.
 5. Deploy the resulting `dist/` directory.
-6. Verify the CartoDB attribution remains visible and test the globe, landmark navigation, marker placement, and optional 3D tiles on the deployed domain.
+6. Verify CartoDB attribution, globe navigation, landmark shortcuts, marker placement, camera restoration, and optional 3D tiles on the deployed domain.
 
 ## License
 
