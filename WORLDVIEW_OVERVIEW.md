@@ -297,7 +297,7 @@ The following is the full current `README.md`, reproduced as-is at the time of r
 - **3D Globe Engine**: Full-sphere visualization using CesiumJS with CartoDB dark imagery for tactical aesthetics
 - **Real-Time HUD**: Live telemetry overlay displaying UTC time, geographic coordinates, altitude, and system status
 - **20 Global Landmarks**: Pre-configured hotspots including New York, London, Tokyo, Dubai, Sydney, Moscow, São Paulo, Paris, Beijing, Washington DC, and more
-- **Interactive Navigation**: Click to place user markers, keyboard shortcuts for landmark jumps (1-9, 0), camera reset (R), and fullscreen toggle (F)
+- **Interactive Navigation**: Click to place user markers, configurable keyboard shortcuts for landmark jumps, camera reset (R), and fullscreen toggle (F)
 - **Visual Effects Library**: Post-processing shader effects including:
   - **CRT Mode**: Barrel distortion, RGB chromatic aberration, scanlines, and vignetting
   - **Night Vision**: Green-tinted low-light enhancement
@@ -447,7 +447,7 @@ To **add a landmark**, append to the JSON array:
 }
 ```
 
-Keyboard shortcuts (1-9, 0) are tied to the `key` field and auto-bound on startup.
+Any landmark with a `key` field receives that keyboard shortcut automatically on startup. Leave `key` unset for landmarks without a shortcut, and avoid reserved controls such as `R`, `F`, `M`, `X`, and `Tab`.
 
 ## 📊 Visual effects
 

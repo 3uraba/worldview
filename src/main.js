@@ -222,6 +222,12 @@ function startHUDUpdates(viewer) {
 }
 
 function bindGlobalShortcuts(viewer) {
+  const landmarkShortcuts = new Map(
+    landmarkData
+      .filter((landmark) => landmark.key)
+      .map((landmark) => [landmark.key.toLowerCase(), landmark])
+  );
+
   document.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
@@ -262,30 +268,17 @@ function bindGlobalShortcuts(viewer) {
         }
         break;
 
-      // Landmark keyboard shortcuts (1-9, 0)
-      case '1':
-      case '2':
-      case '3':
-      case '4':
-      case '5':
-      case '6':
-      case '7':
-      case '8':
-      case '9':
-      case '0':
-        const keyMap = { '1': 0, '2': 1, '3': 2, '4': 3, '5': 4, '6': 5, '7': 6, '8': 7, '9': 8, '0': 9 };
-        const index = keyMap[e.key];
-        if (index < landmarkData.length) {
-          const lm = landmarkData[index];
-          flyTo(viewer, lm.lon, lm.lat, lm.zoom);
-        }
-        break;
-
       // Sidebar toggle with Tab
       case 'tab':
         e.preventDefault();
         toggleSidebar();
         break;
+
+      default: {
+        const landmark = landmarkShortcuts.get(e.key.toLowerCase());
+        if (landmark) flyTo(viewer, landmark.lon, landmark.lat, landmark.zoom);
+        break;
+      }
     }
   });
 }
