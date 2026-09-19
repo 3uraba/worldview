@@ -3,13 +3,14 @@
  * Allows user to drop a single marker on the globe and fly back to it
  */
 import * as Cesium from 'cesium';
-import { viewer } from '../globe.js';
+import { googleTileset, viewer } from '../globe.js';
 
 let markerEntity = null;
 let markerPosition = null; // Cesium.Cartographic
 let savedAltitude = null;
 let originalCartesian = null;
 let occluderListener = null;
+let placedWithPhotorealisticTiles = false;
 
 /**
  * Places or replaces the user marker at the given Cesium Cartesian3 position.
@@ -28,6 +29,7 @@ export function setMarker(cartesian) {
   }
 
   originalCartesian = cartesian.clone();
+  placedWithPhotorealisticTiles = googleTileset?.show === true;
 
   markerPosition = Cesium.Cartographic.fromCartesian(cartesian);
 
@@ -110,6 +112,17 @@ export function flyToMarker() {
       markerPosition.latitude,
       savedAltitude
     ),
+    orientation: placedWithPhotorealisticTiles
+      ? {
+        heading: 0,
+        pitch: Cesium.Math.toRadians(-60),
+        roll: 0,
+      }
+      : {
+        heading: 0,
+        pitch: Cesium.Math.toRadians(-90),
+        roll: 0,
+      },
     duration: 3.5,
     easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
     complete: () => {
