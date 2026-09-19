@@ -56,10 +56,10 @@ export function setMarker(cartesian) {
     },
     label: {
       text: coordText,
-      font: '9px "Share Tech Mono", monospace',
-      fillColor: Cesium.Color.WHITE.withAlpha(0.7),
+      font: '10px "Share Tech Mono", monospace',
+      fillColor: Cesium.Color.WHITE,
       outlineColor: Cesium.Color.BLACK,
-      outlineWidth: 1,
+      outlineWidth: 4,
       style: Cesium.LabelStyle.FILL_AND_OUTLINE,
       verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
       pixelOffset: new Cesium.Cartesian2(0, -10),
@@ -79,11 +79,8 @@ export function setMarker(cartesian) {
       // Update occluder camera position each frame
       occluder.cameraPosition = viewer.camera.position;
 
-      const markerCartesian = Cesium.Cartesian3.fromRadians(
-        markerPosition.longitude,
-        markerPosition.latitude,
-        markerPosition.height
-      );
+      const markerCartesian = markerEntity.position.getValue(viewer.clock.currentTime);
+      if (!Cesium.defined(markerCartesian)) return;
 
       const visible = occluder.isPointVisible(markerCartesian);
       markerEntity.show = visible;
