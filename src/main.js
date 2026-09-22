@@ -9,6 +9,7 @@ import * as Cesium from 'cesium';
 import { createGlobe, flyTo, getCameraPosition, googleTileset, hideGoogleTilesForFlight, initGoogle3DTiles } from './globe.js';
 import { PostProcessing } from './effects/post-processing.js';
 import { setMarker, flyToMarker, hasMarker, reclampMarker, restoreMarker } from './layers/user-marker.js';
+import { createCountriesLayer, fetchEconomicData } from './layers/countries.js';
 import landmarkData from './data/landmarks.json';
 
 // ── Loading Screen ──
@@ -48,6 +49,9 @@ async function init() {
 
     // 3. Set up landmark navigation
     setupLandmarkNavigation(viewer);
+
+    // 3a. Add country borders and live economic data selection
+    setupCountries(viewer);
 
     // 4. Set up user marker system
     setupUserMarker(viewer);
@@ -100,6 +104,95 @@ function toggleSidebar() {
   if (toggleBtn) {
     toggleBtn.textContent = sidebar.classList.contains('sidebar-collapsed') ? '▶' : '◀';
   }
+}
+
+function setupCountries(viewer) {
+  const comparison = { selected: null, countries: { a: null, b: null } };
+  let countryRequestId = 0;
+  const assignA = document.getElementById('assign-country-a');
+  const assignB = document.getElementById('assign-country-b');
+  const clearSelection = document.getElementById('clear-country-selection');
+
+  assignA?.addEventListener('click', () => assignCountry('a'));
+  assignB?.addEventListener('click', () => assignCountry('b'));
+  clearSelection?.addEventListener('click', () => {
+    countryRequestId += 1;
+    comparison.selected = null;
+    comparison.countries.a = null;
+    comparison.countries.b = null;
+
+    document.getElementById('country-data')?.classList.remove('is-visible');
+    document.getElementById('country-metrics').innerHTML = '';
+    document.getElementById('country-data-name').textContent = 'SELECT A COUNTRY';
+    document.getElementById('country-data-status').textContent = 'CLICK A BORDER TO LOAD DATA';
+    if (assignA) assignA.disabled = true;
+    if (assignB) assignB.disabled = true;
+    renderComparison(comparison.countries);
+  });
+
+  createCountriesLayer(viewer, async ({ name, iso3 }) => {
+    const requestId = ++countryRequestId;
+    const panel = document.getElementById('country-data');
+    const title = document.getElementById('country-data-name');
+    const status = document.getElementById('country-data-status');
+    const metrics = document.getElementById('country-metrics');
+    if (!panel || !title || !status || !metrics) return;
+
+    panel.classList.add('is-visible');
+    comparison.selected = { name, iso3 };
+    title.textContent = name;
+    status.textContent = 'FETCHING WORLD BANK DATA...';
+    if (assignA) assignA.disabled = false;
+    if (assignB) assignB.disabled = false;
+    metrics.innerHTML = '';
+
+    const data = await fetchEconomicData(iso3);
+    if (requestId !== countryRequestId) return;
+    const available = Object.values(data).filter(Boolean);
+    status.textContent = available.length ? `LATEST AVAILABLE · ${available.map((metric) => metric.year).sort().at(-1)}` : 'DATA UNAVAILABLE';
+
+    for (const [key, metric] of Object.entries(data)) {
+      const row = document.createElement('div');
+      row.className = 'country-metric';
+      row.innerHTML = `<span>${metric?.label || key}</span><strong>${metric ? metric.format(metric.value) : 'N/A'}</strong>`;
+      metrics.appendChild(row);
+    }
+  }).catch((error) => {
+    console.warn('[WorldView] Country boundaries unavailable:', error);
+  });
+
+  async function assignCountry(slot) {
+    if (!comparison.selected) return;
+    comparison.countries[slot] = {
+      ...comparison.selected,
+      data: await fetchEconomicData(comparison.selected.iso3),
+    };
+    renderComparison(comparison.countries);
+  }
+}
+
+function renderComparison(countries) {
+  const panel = document.getElementById('country-comparison');
+  const status = document.getElementById('comparison-status');
+  const table = document.getElementById('comparison-table');
+  if (!panel || !status || !table) return;
+
+  panel.classList.toggle('is-visible', Boolean(countries.a || countries.b));
+  if (!countries.a || !countries.b) {
+    status.textContent = countries.a || countries.b ? 'ASSIGN ONE MORE COUNTRY' : 'ASSIGN TWO COUNTRIES';
+    table.innerHTML = '';
+    return;
+  }
+
+  status.textContent = `${countries.a.name} VS ${countries.b.name}`;
+  table.innerHTML = `
+    <div class="comparison-row comparison-heading"><span>INDICATOR</span><strong>${countries.a.name}</strong><strong>${countries.b.name}</strong></div>
+    ${['gdp', 'unemployment', 'inflation'].map((key) => {
+      const left = countries.a.data[key];
+      const right = countries.b.data[key];
+      return `<div class="comparison-row"><span>${left?.label || right?.label || key}</span><strong>${left ? left.format(left.value) : 'N/A'}</strong><strong>${right ? right.format(right.value) : 'N/A'}</strong></div>`;
+    }).join('')}
+  `;
 }
 
 function setupUserMarker(viewer) {
