@@ -8,10 +8,11 @@ current active application, not every idea represented in the repository.
 
 WorldView is a browser-based 3D geospatial viewer built with vanilla
 JavaScript, CesiumJS, and Vite. It presents a dark globe as a focused
-geospatial interface: a user can navigate to curated cities, inspect camera
-position and altitude, place one personal marker, and optionally descend into
-Google Photorealistic 3D Tiles. Custom atmospheric rendering and a CRT-style
-post-processing effect give the interface a tactical visual identity.
+geospatial interface: a user can navigate to curated cities, select countries,
+inspect live GDP, unemployment, and inflation data, compare two countries,
+inspect camera position and altitude, place one personal marker, and optionally
+descend into Google Photorealistic 3D Tiles. Custom atmospheric rendering and a
+CRT-style post-processing effect give the interface a tactical visual identity.
 
 The accurate short description is "an interactive geospatial globe and camera
 navigation experience," not a complete intelligence platform. Satellite,
@@ -28,6 +29,12 @@ the current application.
 - Toggle the active CRT effect with `X`.
 - Use Google Photorealistic 3D Tiles when a valid Cesium Ion token and asset
   access are available.
+- Click a country boundary or interior to load its latest available World Bank
+  GDP, unemployment, and inflation indicators.
+- Assign two selected countries to Country A and Country B for side-by-side
+  comparison.
+- Clear country and comparison state with the `X` control in the Country
+  Economics section.
 
 ## 3. Technology And Responsibilities
 
@@ -37,6 +44,8 @@ the current application.
 - **Vite 6+:** development server, module bundling, and production build.
 - **vite-plugin-static-copy:** copies Cesium runtime assets into the build.
 - **CartoDB Dark Matter:** external raster basemap.
+- **Public country GeoJSON:** country boundaries and geographic hit testing.
+- **World Bank Indicators API:** live GDP, unemployment, and inflation data.
 - **Cesium Ion:** optional Google Photorealistic 3D Tiles, asset `2275207`.
 - **JSON data files:** curated landmarks are active; CCTV definitions are
   currently dormant.
@@ -55,8 +64,10 @@ is approximately:
    non-fatal, so the base globe remains usable.
 5. Load [src/data/landmarks.json](src/data/landmarks.json), build the sidebar,
    and bind landmark click and keyboard navigation.
-6. Bind marker placement, marker navigation, fullscreen, sidebar, camera reset,
-   and HUD updates.
+6. Load country boundary polylines, bind country hit testing, and initialize the
+  economic data and comparison controls.
+7. Bind marker placement, marker navigation, fullscreen, sidebar, camera reset,
+  and HUD updates.
 
 The main runtime modules are:
 
@@ -65,6 +76,9 @@ The main runtime modules are:
 - [src/layers/user-marker.js](src/layers/user-marker.js): the single-marker
   model, placement fallback logic, occlusion, fly-to behavior, and tileset
   surface correction.
+- [src/layers/countries.js](src/layers/countries.js): country GeoJSON loading,
+  black boundary rendering, geographic country hit testing, and World Bank
+  indicator requests.
 - [src/effects/post-processing.js](src/effects/post-processing.js): CRT,
   night-vision, and thermal GLSL stages plus bloom settings.
 - [src/data/landmarks.json](src/data/landmarks.json): active navigation data.
@@ -106,6 +120,16 @@ The tileset preloads below roughly 30 km and becomes visible below roughly
 2.5 km. Memory and simultaneous tile loading are constrained to reduce browser
 pressure. The optional path is deliberately non-blocking: missing, invalid, or
 unauthorized Ion access should leave the CartoDB globe available.
+
+### Country economics
+
+Country boundaries are loaded from public GeoJSON and rendered as Cesium
+ground-clamped polylines rather than filled polygons. This avoids triangulation
+issues with complex country geometry while preserving click selection through
+geographic point-in-polygon testing. Selecting a country fetches the latest
+available rows for World Bank indicators `NY.GDP.MKTP.CD`, `SL.UEM.TOTL.ZS`,
+and `FP.CPI.TOTL.ZG`. The UI tracks Country A and Country B independently and
+ignores stale responses when a newer country selection has been made.
 
 ### Post-processing
 
@@ -166,6 +190,8 @@ them into the live path or remove them to reduce ambiguity.
   integration depends on the configured runtime path and deployment setup.
 - External CartoDB, Google Fonts, Cesium, and Cesium Ion resources can fail or
   change independently of this repository.
+- Country GeoJSON and World Bank API requests depend on browser network access,
+  provider availability, and country-specific indicator coverage.
 - The production Cesium bundle is large and may produce a Vite chunk-size
   warning.
 - The active HTML imports root-level [styles.css](styles.css); the stylesheet
