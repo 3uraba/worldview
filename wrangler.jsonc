@@ -21,6 +21,15 @@
     // The site calls /api on its own origin, so cross-origin access isn't needed.
     // Add other sites here (comma-separated) only if they should use the feed.
     "ALLOWED_ORIGINS": "https://worldview.y3uraba.workers.dev,http://localhost:5173"
+  },
+  // Branch previews (Workers Builds runs `wrangler preview` for non-production branches).
+  // The site calls /api on its own preview URL, so no cross-origin access is needed there either.
+  // Previews don't get cron triggers and have their own secrets:
+  //   npx wrangler preview secret put ALPHAVANTAGE_KEY   (optional; otherwise commodities show "Feed offline")
+  "previews": {
+    "vars": {
+      "ALLOWED_ORIGINS": "*"
+    }
   }
   // Optional: one global cache instead of per-datacentre. Create with
   //   npx wrangler kv namespace create FEED_CACHE
