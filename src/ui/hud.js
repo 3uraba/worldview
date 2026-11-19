@@ -1,81 +1,38 @@
 /**
- * WORLDVIEW — HUD Module
- * Heads-up display with clock, coordinates, layer status
+ * Telemetry readouts: clock, coordinates under the cursor, camera altitude, feed status.
  */
-import { getCameraPosition } from '../globe.js';
+import { formatAltitude, formatLatLon } from './format.js';
 
-export class HUD {
-  constructor(viewer, layerManager) {
+export class Hud {
+  constructor(viewer) {
     this.viewer = viewer;
-    this.layerManager = layerManager;
-    this.clockEl = document.getElementById('hud-clock');
-    this.coordsEl = document.getElementById('hud-coords');
-    this.zoomEl = document.getElementById('hud-zoom');
-    this.layerStatusEl = document.getElementById('hud-layer-status');
-    this.objectCountEl = document.getElementById('hud-object-count');
+    this.clock = document.getElementById('hud-clock');
+    this.cursor = document.getElementById('hud-cursor');
+    this.alt = document.getElementById('hud-alt');
+    this.feed = document.getElementById('hud-feed');
 
-    this.start();
-  }
-
-  start() {
-    this.update();
-    setInterval(() => this.update(), 1000);
-  }
-
-  update() {
-    // Clock
-    const now = new Date();
-    const utc = now.toISOString().substring(11, 19);
-    this.clockEl.textContent = `${utc} UTC`;
-
-    // Camera position
-    try {
-      const pos = getCameraPosition(this.viewer);
-      const lat = pos.lat.toFixed(4);
-      const lon = pos.lon.toFixed(4);
-      const altKm = (pos.alt / 1000).toFixed(1);
-      this.coordsEl.textContent = `LAT ${lat}  LON ${lon}`;
-      this.zoomEl.textContent = `ALT ${altKm} km`;
-    } catch {
-      // Camera not ready
-    }
-
-    // Layer status
-    this.updateLayerStatus();
-
-    // Object counts
-    this.updateObjectCount();
-  }
-
-  updateLayerStatus() {
-    if (!this.layerManager) return;
-
-    const ids = this.layerManager.getIds();
-    const layerColors = {
-      satellites: '#00e5ff',
-      flights: '#ffab00',
-      earthquakes: '#ff6d00',
-      cctv: '#39ff14',
-      landmarks: '#e040fb',
+    const tick = () => {
+      this.clock.textContent = new Date().toISOString().substring(11, 19);
     };
+    tick();
+    setInterval(tick, 1000);
 
-    this.layerStatusEl.innerHTML = ids.map(id => {
-      const layer = this.layerManager.get(id);
-      const active = layer && layer.visible !== false;
-      const color = layerColors[id] || '#8892a4';
-      return `
-        <div class="layer-indicator ${active ? 'active' : ''}">
-          <span class="layer-indicator-dot" style="background:${active ? color : 'var(--text-dim)'}"></span>
-          ${id.toUpperCase()}
-        </div>
-      `;
-    }).join('');
+    let lastAltitude = -1;
+    viewer.scene.postRender.addEventListener(() => {
+      const altitude = Math.round(viewer.camera.positionCartographic.height);
+      if (Math.abs(altitude - lastAltitude) < 1) return;
+      lastAltitude = altitude;
+      this.alt.textContent = formatAltitude(altitude);
+    });
   }
 
-  updateObjectCount() {
-    if (!this.layerManager) return;
-    const counts = this.layerManager.getCounts();
-    const total = Object.values(counts).reduce((a, b) => a + b, 0);
-    this.objectCountEl.textContent = `OBJECTS: ${total.toLocaleString()}`;
+  setCursor(lonLat) {
+    this.cursor.textContent = lonLat ? formatLatLon(lonLat.lat, lonLat.lon) : '—';
+  }
+
+  setFeed(text, state = 'ok', title = '') {
+    this.feed.textContent = text;
+    this.feed.dataset.state = state;
+    this.feed.title = title;
   }
 }

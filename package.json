@@ -6,14 +6,20 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js worker/test/*.test.js",
+    "feed": "node scripts/dev-feed.mjs",
+    "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
-    "cesium": "^1.125.0",
-    "satellite.js": "^5.0.0"
+    "cesium": "^1.147.0"
   },
   "devDependencies": {
-    "vite": "^6.2.0",
-    "vite-plugin-static-copy": "^2.2.0"
+    "vite": "^8.3.8",
+    "vite-plugin-static-copy": "^4.1.1",
+    "wrangler": "^4.165.0"
+  },
+  "engines": {
+    "node": ">=22.12"
   }
 }
