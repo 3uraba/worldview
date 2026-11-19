@@ -9,11 +9,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "cesium": "^1.125.0",
-    "satellite.js": "^5.0.0"
+    "cesium": "^1.147.0"
   },
   "devDependencies": {
-    "vite": "^6.2.0",
-    "vite-plugin-static-copy": "^2.2.0"
+    "vite": "^8.3.8",
+    "vite-plugin-static-copy": "^4.1.1"
   }
 }

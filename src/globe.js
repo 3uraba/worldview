@@ -1,101 +1,27 @@
 /**
- * WORLDVIEW — Globe Module
- * CesiumJS viewer setup with dark intelligence-dashboard styling
+ * Cesium viewer setup, scene styling and camera helpers.
  */
 import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 
-// Module-level viewer export
-export let viewer;
+export const HOME_VIEW = { lon: 15, lat: 20, height: 22_000_000 };
+const MAX_ZOOM_METRES = 40_000_000;
+const RETURN_ALTITUDE_METRES = 2_000_000;
+const BACKGROUND = '#03060b';
 
-// Google Photorealistic 3D Tiles — city zoom only
-export let googleTileset = null;
-let googleTilesetPromise = null;
-
-export function hideGoogleTilesForFlight() {
-  if (!googleTileset) return;
-
-  googleTileset.show = false;
-  googleTileset.preloadWhenHidden = false;
-  googleTileset.trimLoadedTiles();
-}
-
-export async function initGoogle3DTiles(viewer) {
-  if (googleTileset) {
-    // Already initialized
-    return googleTileset;
-  }
-
-  if (googleTilesetPromise) {
-    return googleTilesetPromise;
-  }
-
-  const ionToken = import.meta.env.VITE_CESIUM_ION_TOKEN;
-  if (!ionToken) {
-    console.warn('Google 3D Tiles unavailable: VITE_CESIUM_ION_TOKEN is not configured');
-    return null;
-  }
-
-  Cesium.Ion.defaultAccessToken = ionToken;
-  googleTilesetPromise = Cesium.Cesium3DTileset.fromIonAssetId(2275207)
-    .then((tileset) => {
-      googleTileset = tileset;
-      googleTileset.show = false; // hidden until camera descends
-      googleTileset.preloadWhenHidden = false; // initially no preloading
-
-      // Limit how many tiles Cesium loads simultaneously
-      googleTileset.maximumScreenSpaceError = 24;
-      // Default is 16 — higher = less detail loaded, far less memory used
-      // 24 is still visually good at city zoom but much lighter on hardware
-
-      // Hard cap on GPU memory used by this tileset
-      googleTileset.maximumMemoryUsage = 256;
-      // In megabytes. Default is 512MB. 256MB is safe for low-end machines.
-      // Cesium will evict tiles exceeding this limit rather than crash.
-
-      // Reduce simultaneous tile requests
-      googleTileset.maximumSimultaneousTileLoads = 6;
-      // Default is 20. Reducing this slows initial load but prevents memory spikes
-      // when the camera moves quickly into a new area.
-
-      // Skip loading intermediate detail levels — jump straight to appropriate LOD
-      googleTileset.skipLevelOfDetail = true;
-      googleTileset.skipScreenSpaceErrorFactor = 16;
-      googleTileset.skipLevels = 1;
-      // These settings reduce the number of intermediate tiles loaded during
-      // a zoom transition, which is exactly when the crash happens.
-
-      viewer.scene.primitives.add(googleTileset);
-      return googleTileset;
-    })
-    .catch((err) => {
-      googleTilesetPromise = null;
-      console.warn('Google 3D Tiles unavailable:', err);
-      // App continues normally with CartoDB imagery
-      return null;
-    });
-
-  return googleTilesetPromise;
-}
-
-/**
- * Initialize the CesiumJS viewer with dark styling
- * @returns {Cesium.Viewer} configured viewer instance
- */
-export function createGlobe() {
-  // Use CartoDB Dark Matter tiles.
-  const darkImagery = new Cesium.UrlTemplateImageryProvider({
-    url: 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
-    credit: new Cesium.Credit('© CartoDB © OpenStreetMap contributors'),
-    minimumLevel: 0,
+export function createGlobe(containerId) {
+  const imagery = new Cesium.UrlTemplateImageryProvider({
+    url: 'https://basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}.png',
+    credit: new Cesium.Credit('© CARTO © OpenStreetMap contributors'),
+    maximumLevel: 18,
+  });
+  const labels = new Cesium.UrlTemplateImageryProvider({
+    url: 'https://basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}.png',
     maximumLevel: 18,
   });
 
-  viewer = new Cesium.Viewer('cesium-container', {
-    // Imagery
-    baseLayer: new Cesium.ImageryLayer(darkImagery),
-
-    // Disable all default UI chrome
+  const viewer = new Cesium.Viewer(containerId, {
+    baseLayer: new Cesium.ImageryLayer(imagery),
     animation: false,
     timeline: false,
     fullscreenButton: false,
@@ -108,297 +34,193 @@ export function createGlobe() {
     navigationHelpButton: false,
     baseLayerPicker: false,
     projectionPicker: false,
-
-    // Rendering
-    shadows: false,
     shouldAnimate: true,
     useBrowserRecommendedResolution: true,
-    requestRenderMode: false,
-    maximumRenderTimeChange: Infinity,
-
-    // Terrain — flat for now, can add Cesium World Terrain later
-    terrain: undefined,
-
-    // Sky
     skyBox: false,
-    skyAtmosphere: new Cesium.SkyAtmosphere(),
-
-    // Scene
-    orderIndependentTranslucency: true,
-    contextOptions: {
-      webgl: {
-        alpha: true,
-        antialias: true,
-        preserveDrawingBuffer: true,
-      },
-    },
+    msaaSamples: 4,
   });
 
-  // ── Scene Configuration ──
-  const scene = viewer.scene;
+  // Place-name labels sit above the data layer only when zoomed in, where they help.
+  const labelLayer = viewer.imageryLayers.addImageryProvider(labels);
+  labelLayer.alpha = 0;
 
-  // Dark background
-  scene.backgroundColor = Cesium.Color.fromCssColorString('#0a0e17');
-
-  // Atmosphere styling — subtle blue edge glow
-  if (scene.skyAtmosphere) {
-    scene.skyAtmosphere.hueShift = -0.05;
-    scene.skyAtmosphere.saturationShift = -0.4;
-    scene.skyAtmosphere.brightnessShift = -0.4;
-  }
-
-  // Globe styling
-  const globe = scene.globe;
-  globe.enableLighting = false;
-  globe.showGroundAtmosphere = true;
-  globe.atmosphereLightIntensity = 6.0;
-  globe.atmosphereRayleighCoefficient = new Cesium.Cartesian3(1.5e-6, 3.5e-6, 9.0e-6);
-  globe.atmosphereMieCoefficient = new Cesium.Cartesian3(2.0e-5, 2.0e-5, 2.0e-5);
-  globe.baseColor = Cesium.Color.fromCssColorString('#0a0e17');
-  globe.undergroundColor = Cesium.Color.fromCssColorString('#0a0e17');
-  globe.showSkirts = false;
-  globe.depthTestAgainstTerrain = true;
-
-  // Reduce the Cesium scene's global tile cache
-  globe.tileCacheSize = 50;
-  // Default is 100. Halving this frees significant memory at globe zoom
-  // where the CartoDB imagery tiles also accumulate.
-
-  // ── Camera Configuration ──
-  const camera = viewer.camera;
-
-  // Initialize landmark mode state
-  viewer._isInLandmarkMode = false;
-  viewer._isFlyingTo = false; // Track if currently in flyTo animation
-  viewer._landmarkTransitionThreshold = 2_000_000; // 2000km threshold for transition
-  viewer._preLandmarkCameraState = null; // Store camera state before flying to landmark
-  viewer._isInitialized = false; // Track if viewer has finished initial setup
-
-  // Set initial view — looking at Earth from a nice angle
-  camera.setView({
-    destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
-    orientation: {
-      heading: Cesium.Math.toRadians(0),
-      pitch: Cesium.Math.toRadians(-90),
-      roll: 0,
-    },
-  });
-
-  // Mark viewer as initialized after initial setup
-  viewer._isInitialized = true;
-
-  // Camera change listener for landmark mode transitions
-  camera.changed.addEventListener(() => {
-    // Don't trigger transitions during flyTo animations
-    if (viewer._isFlyingTo) return;
-
-    if (viewer._isInLandmarkMode) {
-      const position = camera.positionCartographic;
-      const altitude = position.height;
-
-      // If zoomed out beyond threshold, transition back to globe-center orbiting
-      if (altitude > viewer._landmarkTransitionThreshold) {
-        viewer._isInLandmarkMode = false;
-        viewer._isFlyingTo = true; // Prevent recursive triggering
-        hideGoogleTilesForFlight();
-
-        // Smoothly transition back to the camera position before flying to landmark
-        if (viewer._preLandmarkCameraState) {
-          camera.cancelFlight(); // Immediately cancel any ongoing flight
-          camera.flyTo({
-            destination: viewer._preLandmarkCameraState.position,
-            orientation: {
-              direction: viewer._preLandmarkCameraState.direction,
-              up: viewer._preLandmarkCameraState.up,
-            },
-            duration: 5.0,
-            easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
-            complete: () => {
-              viewer._isFlyingTo = false;
-              viewer._preLandmarkCameraState = null; // Clear stored state
-            },
-          });
-        } else {
-          // Fallback to default reset if no stored state (shouldn't happen)
-          camera.cancelFlight(); // Immediately cancel any ongoing flight
-          camera.flyTo({
-            destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
-            orientation: {
-              heading: Cesium.Math.toRadians(0),
-              pitch: Cesium.Math.toRadians(-90),
-              roll: 0,
-            },
-            duration: 5.0,
-            easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
-            complete: () => {
-              viewer._isFlyingTo = false;
-            },
-          });
-        }
-      }
-    }
-  });
-
-  // Camera change listener for altitude safeguard (40,000km limit)
-  camera.changed.addEventListener(() => {
-    // Don't trigger during flyTo animations or before initialization
-    if (viewer._isFlyingTo || !viewer._isInitialized) return;
-
-    const position = camera.positionCartographic;
-    const altitude = position.height;
-
-    // If altitude reaches or exceeds 40,000km, reset to default position
-    if (altitude >= 40_000_000) { // 40,000km = 40,000,000 meters
-      viewer._isFlyingTo = true; // Prevent other listeners from triggering
-      camera.cancelFlight(); // Immediately cancel any ongoing flight
-      hideGoogleTilesForFlight();
-
-      camera.flyTo({
-        destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
-        orientation: {
-          heading: Cesium.Math.toRadians(0),
-          pitch: Cesium.Math.toRadians(-90),
-          roll: 0,
-        },
-        duration: 4.0,
-        easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
-        complete: () => {
-          viewer._isFlyingTo = false;
-          // Clear landmark mode if active
-          viewer._isInLandmarkMode = false;
-          viewer._preLandmarkCameraState = null;
-        },
-      });
-    }
-  });
-
-  // Camera controls
-  scene.screenSpaceCameraController.enableRotate = true;
-  scene.screenSpaceCameraController.enableTranslate = true;
-  scene.screenSpaceCameraController.enableZoom = true;
-  scene.screenSpaceCameraController.enableTilt = true;
-  scene.screenSpaceCameraController.enableLook = true;
-
-  // Zoom constraints
-  scene.screenSpaceCameraController.minimumZoomDistance = 250; // ~250m minimum altitude
-  scene.screenSpaceCameraController.maximumZoomDistance = 50_000_000; // 50,000km max
-
-  // Smooth inertia
-  scene.screenSpaceCameraController.inertiaSpin = 0.9;
-  scene.screenSpaceCameraController.inertiaTranslate = 0.9;
-  scene.screenSpaceCameraController.inertiaZoom = 0.8;
-
-  // ── Fog for depth ──
-  scene.fog.enabled = true;
-  scene.fog.density = 2.0e-4;
-  scene.fog.minimumBrightness = 0.01;
-
-  // ── Remove sun/moon for cleaner look ──
+  const { scene, camera } = viewer;
+  scene.backgroundColor = Cesium.Color.fromCssColorString(BACKGROUND);
   scene.sun = undefined;
   scene.moon = undefined;
+  scene.skyBox = createStarfield();
 
-  // ── Star background ──
-  scene.skyBox = new Cesium.SkyBox({
-    sources: {
-      positiveX: createStarCanvas(),
-      negativeX: createStarCanvas(),
-      positiveY: createStarCanvas(),
-      negativeY: createStarCanvas(),
-      positiveZ: createStarCanvas(),
-      negativeZ: createStarCanvas(),
-    },
+  scene.skyAtmosphere.hueShift = -0.04;
+  scene.skyAtmosphere.saturationShift = -0.25;
+  scene.skyAtmosphere.brightnessShift = -0.35;
+  scene.atmosphere.lightIntensity = 5.0;
+  scene.atmosphere.hueShift = -0.05;
+  scene.atmosphere.saturationShift = -0.2;
+  scene.atmosphere.brightnessShift = -0.45;
+
+  const globe = scene.globe;
+  globe.baseColor = Cesium.Color.fromCssColorString('#060b12');
+  globe.undergroundColor = Cesium.Color.fromCssColorString(BACKGROUND);
+  globe.showGroundAtmosphere = true;
+  globe.enableLighting = false;
+  globe.showSkirts = false;
+  globe.depthTestAgainstTerrain = true;
+  globe.tileCacheSize = 100;
+
+  scene.fog.enabled = true;
+  scene.fog.density = 2.0e-4;
+  scene.fog.minimumBrightness = 0.02;
+
+  // Cesium's default double-click "track entity" behaviour fights our marker placement.
+  viewer.screenSpaceEventHandler.removeInputAction(Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
+
+  const controller = scene.screenSpaceCameraController;
+  controller.minimumZoomDistance = 250;
+  controller.maximumZoomDistance = MAX_ZOOM_METRES;
+  controller.inertiaSpin = 0.9;
+  controller.inertiaTranslate = 0.9;
+  controller.inertiaZoom = 0.8;
+
+  camera.setView(homeView());
+
+  scene.postRender.addEventListener(() => {
+    const height = camera.positionCartographic.height;
+    // Fade labels in between 3,000 km and 800 km.
+    labelLayer.alpha = Cesium.Math.clamp((3_000_000 - height) / 2_200_000, 0, 1);
   });
 
   return viewer;
 }
 
-/**
- * Generate a canvas with random stars for the skybox
- */
-function createStarCanvas() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-
-  // Dark background
-  ctx.fillStyle = '#0a0e17';
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Stars
-  for (let i = 0; i < 200; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const radius = Math.random() * 1.2;
-    const brightness = 0.3 + Math.random() * 0.7;
-
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(200, 220, 255, ${brightness})`;
-    ctx.fill();
-  }
-
-  return canvas;
-}
-
-/**
- * Helper function to perform a smooth camera transition with immediate cancellation of ongoing flights
- */
-function performCameraFlight(camera, options) {
-  // Immediately cancel any ongoing flight animation
-  camera.cancelFlight();
-  
-  // Start the new flight animation
-  camera.flyTo(options);
-}
-
-/**
- * Fly the camera to a specific location
- */
-export function flyTo(viewer, lon, lat, altitude = 1_000_000, duration = 4.0) {
-  // Immediately cancel any ongoing flight
-  viewer.camera.cancelFlight();
-  hideGoogleTilesForFlight();
-  
-  // Store the current camera state before flying to landmark
-  viewer._preLandmarkCameraState = {
-    position: viewer.camera.position.clone(),
-    direction: viewer.camera.direction.clone(),
-    up: viewer.camera.up.clone(),
-    right: viewer.camera.right.clone(),
+function homeView() {
+  return {
+    destination: Cesium.Cartesian3.fromDegrees(HOME_VIEW.lon, HOME_VIEW.lat, HOME_VIEW.height),
+    orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
   };
+}
 
-  // Set landmark navigation flag
-  viewer._isInLandmarkMode = true;
-  viewer._isFlyingTo = true;
-
-  const offsetMetres = Math.min(Math.max(altitude * 0.6, 150), 6_000);
-  const destinationLatitude = lat - Cesium.Math.toDegrees(offsetMetres / Cesium.Ellipsoid.WGS84.maximumRadius);
-
-  viewer.camera.flyTo({
-    destination: Cesium.Cartesian3.fromDegrees(lon, destinationLatitude, altitude),
-    orientation: {
-      heading: 0,
-      pitch: Cesium.Math.toRadians(-60),
-      roll: 0,
-    },
-    duration,
-    easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
-    complete: () => {
-      // Clear flying flag when animation completes
-      viewer._isFlyingTo = false;
+function createStarfield() {
+  const face = () => {
+    const size = 1024;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = BACKGROUND;
+    ctx.fillRect(0, 0, size, size);
+    for (let i = 0; i < 420; i++) {
+      const bright = Math.random() ** 3;
+      ctx.beginPath();
+      ctx.arc(Math.random() * size, Math.random() * size, 0.4 + bright * 1.1, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${190 + bright * 60}, ${215 + bright * 40}, 255, ${0.25 + bright * 0.75})`;
+      ctx.fill();
+    }
+    return canvas;
+  };
+  return new Cesium.SkyBox({
+    sources: {
+      positiveX: face(), negativeX: face(),
+      positiveY: face(), negativeY: face(),
+      positiveZ: face(), negativeZ: face(),
     },
   });
 }
 
 /**
- * Get the current camera position as lat/lon/alt
+ * Camera navigation with "focus" behaviour: after flying to a point of interest,
+ * zooming back out past RETURN_ALTITUDE_METRES returns to the view the user left.
  */
-export function getCameraPosition(viewer) {
+export class CameraDirector {
+  constructor(viewer, { onFlightStart, onFlightEnd } = {}) {
+    this.viewer = viewer;
+    this.camera = viewer.camera;
+    this.onFlightStart = onFlightStart;
+    this.onFlightEnd = onFlightEnd;
+    this.flying = false;
+    this.savedView = null;
+
+    this.camera.changed.addEventListener(() => this.#checkReturn());
+    this.camera.percentageChanged = 0.05;
+  }
+
+  /** Fly to a ground point and look at it from an angle. */
+  focus(lon, lat, altitude = 10_000, { pitchDegrees = -60, duration = 3.5 } = {}) {
+    if (!this.savedView) this.savedView = this.#snapshot();
+
+    // Pull the camera back south so the target sits in frame rather than under the lens.
+    const pitch = Cesium.Math.toRadians(pitchDegrees);
+    const backOff = pitchDegrees <= -89 ? 0 : altitude / Math.tan(-pitch);
+    const offsetLat = lat - Cesium.Math.toDegrees(backOff / Cesium.Ellipsoid.WGS84.maximumRadius);
+
+    this.#fly({
+      destination: Cesium.Cartesian3.fromDegrees(lon, offsetLat, altitude),
+      orientation: { heading: 0, pitch, roll: 0 },
+      duration,
+    });
+  }
+
+  /** Fly so a lon/lat rectangle fills the view, without entering focus mode. */
+  frame(west, south, east, north, duration = 2.0) {
+    this.#fly({
+      destination: Cesium.Rectangle.fromDegrees(west, south, east, north),
+      duration,
+    });
+  }
+
+  home(duration = 3.0) {
+    this.savedView = null;
+    this.#fly({ ...homeView(), duration });
+  }
+
+  get altitude() {
+    return this.camera.positionCartographic.height;
+  }
+
+  #snapshot() {
+    return {
+      destination: this.camera.position.clone(),
+      orientation: { direction: this.camera.direction.clone(), up: this.camera.up.clone() },
+    };
+  }
+
+  #fly(options) {
+    this.camera.cancelFlight();
+    this.flying = true;
+    this.onFlightStart?.();
+    const done = () => {
+      this.flying = false;
+      this.onFlightEnd?.();
+    };
+    this.camera.flyTo({
+      easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
+      ...options,
+      complete: done,
+      cancel: done,
+    });
+  }
+
+  #checkReturn() {
+    if (this.flying || !this.savedView) return;
+    if (this.altitude < RETURN_ALTITUDE_METRES) return;
+    const view = this.savedView;
+    this.savedView = null;
+    this.#fly({ ...view, duration: 2.5 });
+  }
+}
+
+export function cameraLonLat(viewer) {
   const carto = viewer.camera.positionCartographic;
   return {
-    lat: Cesium.Math.toDegrees(carto.latitude),
     lon: Cesium.Math.toDegrees(carto.longitude),
+    lat: Cesium.Math.toDegrees(carto.latitude),
     alt: carto.height,
   };
+}
+
+/** The lon/lat on the globe under a screen position, or null when pointing at space. */
+export function pickLonLat(viewer, screenPosition) {
+  const ray = viewer.camera.getPickRay(screenPosition);
+  const cartesian = ray && viewer.scene.globe.pick(ray, viewer.scene);
+  if (!cartesian) return null;
+  const carto = Cesium.Cartographic.fromCartesian(cartesian);
+  return { lon: Cesium.Math.toDegrees(carto.longitude), lat: Cesium.Math.toDegrees(carto.latitude), cartesian };
 }

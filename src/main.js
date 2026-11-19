@@ -1,381 +1,343 @@
 /**
- * ╔══════════════════════════════════════════════════════╗
- * ║  WORLDVIEW — Geospatial Intelligence Dashboard      ║
- * ║  Main Entry Point                                   ║
- * ╚══════════════════════════════════════════════════════╝
+ * WorldView entry point: builds the globe, layers and UI, and routes input.
  */
-
 import * as Cesium from 'cesium';
-import { createGlobe, flyTo, getCameraPosition, googleTileset, hideGoogleTilesForFlight, initGoogle3DTiles } from './globe.js';
+import './styles.css';
+import { createGlobe, CameraDirector, pickLonLat } from './globe.js';
 import { PostProcessing } from './effects/post-processing.js';
-import { setMarker, flyToMarker, hasMarker, reclampMarker, restoreMarker } from './layers/user-marker.js';
-import { createCountriesLayer, fetchEconomicData } from './layers/countries.js';
-import landmarkData from './data/landmarks.json';
+import { PhotorealTiles } from './layers/photoreal-tiles.js';
+import { CountriesLayer } from './layers/countries.js';
+import { CitiesLayer } from './layers/cities.js';
+import { UserMarker } from './layers/user-marker.js';
+import { METRICS, fetchLatest, fetchHistory } from './data/economy.js';
+import { buildScale } from './data/color-scales.js';
+import { Hud } from './ui/hud.js';
+import { MetricBar } from './ui/metric-bar.js';
+import { CountryCard } from './ui/country-card.js';
+import cities from './data/cities.json';
 
-// ── Loading Screen ──
-const loadingBar = document.getElementById('loading-bar');
-const loadingSubtext = document.querySelector('.loading-subtext');
+const $ = (id) => document.getElementById(id);
+const IDLE_SPIN_AFTER_MS = 45_000;
 
-function updateLoading(message, progress) {
-  if (loadingSubtext) loadingSubtext.textContent = message;
-  if (loadingBar) loadingBar.style.width = `${progress * 100}%`;
+const state = {
+  metric: METRICS[0],
+  latest: new Map(), // metricId -> Map<iso3, {value, year}>
+  ranks: new Map(), // metricId -> Map<iso3, rank>
+  scale: null,
+  a: null,
+  b: null,
+  comparing: false,
+};
+const historyCache = new Map();
+
+function boot(message, progress) {
+  $('boot-status').textContent = message;
+  $('boot-bar').style.width = `${progress * 100}%`;
 }
 
-function hideLoading() {
-  const screen = document.getElementById('loading-screen');
-  if (screen) {
-    screen.classList.add('fade-out');
-    setTimeout(() => screen.remove(), 800);
-  }
-}
-
-// ── Main Initialization ──
 async function init() {
-  try {
-    console.log('[WorldView] Initializing...');
-    updateLoading('Initializing globe renderer...', 0.1);
+  boot('INITIALISING RENDERER', 0.15);
+  const viewer = createGlobe('globe');
+  const effects = new PostProcessing(viewer);
+  const tiles = new PhotorealTiles(viewer);
+  const director = new CameraDirector(viewer, {
+    onFlightStart: () => tiles.suspend(),
+    onFlightEnd: () => tiles.resume(),
+  });
+  const hud = new Hud(viewer);
+  const marker = new UserMarker(viewer);
+  tiles.onVisibilityChange((visible) => marker.setSurface(visible));
+  tiles.init();
 
-    // 1. Create the globe
-    const viewer = createGlobe();
-    updateLoading('Globe renderer online', 0.2);
+  boot('LOADING BORDERS', 0.35);
+  const countries = await new CountriesLayer(viewer).load(`${import.meta.env.BASE_URL}data/countries.geojson`);
+  const cityLayer = new CitiesLayer(viewer, cities);
 
-    // 2. Initialize post-processing
-    updateLoading('Loading visual effects...', 0.25);
-    const postProcessing = new PostProcessing(viewer);
-    updateLoading('Visual effects online', 0.3);
-
-    // 2a. Initialize Google 3D tiles (city zoom-level overlay)
-    await initGoogle3DTiles(viewer);
-
-    // 3. Set up landmark navigation
-    setupLandmarkNavigation(viewer);
-
-    // 3a. Add country borders and live economic data selection
-    setupCountries(viewer);
-
-    // 4. Set up user marker system
-    setupUserMarker(viewer);
-
-    // 5. Bind sidebar button interaction
-    const sidebarToggle = document.getElementById('sidebar-toggle');
-    if (sidebarToggle) {
-      sidebarToggle.addEventListener('click', toggleSidebar);
-    }
-
-    // 6. Bind global keyboard shortcuts
-    bindGlobalShortcuts(viewer);
-
-    // 7. Update HUD display
-    startHUDUpdates(viewer);
-
-    // 7. Store globally for cross-module access
-    window.__worldview = {
-      viewer,
-      postProcessing,
-    };
-
-    // Done!
-    updateLoading('WORLDVIEW ONLINE', 1.0);
-    console.log('[WorldView] ✓ All systems operational');
-
-    // Hide loading screen with short delay for dramatic effect
-    setTimeout(hideLoading, 600);
-
-  } catch (err) {
-    console.error('[WorldView] Initialization failed:', err);
-    updateLoading(`ERROR: ${err.message}`, 0);
-    const loadingText = document.querySelector('.loading-text');
-    if (loadingText) loadingText.textContent = 'INITIALIZATION FAILED';
-    if (loadingSubtext) {
-      loadingSubtext.textContent = `${err.message}. Check console for details.`;
-      loadingSubtext.style.color = '#ff1744';
-    }
-  }
-}
-
-function toggleSidebar() {
-  const sidebar = document.getElementById('sidebar');
-  if (!sidebar) return;
-
-  sidebar.classList.toggle('sidebar-collapsed');
-  document.body.classList.toggle('sidebar-collapsed');
-
-  const toggleBtn = document.getElementById('sidebar-toggle');
-  if (toggleBtn) {
-    toggleBtn.textContent = sidebar.classList.contains('sidebar-collapsed') ? '▶' : '◀';
-  }
-}
-
-function setupCountries(viewer) {
-  const comparison = { selected: null, countries: { a: null, b: null } };
-  let countryRequestId = 0;
-  const assignA = document.getElementById('assign-country-a');
-  const assignB = document.getElementById('assign-country-b');
-  const clearSelection = document.getElementById('clear-country-selection');
-
-  assignA?.addEventListener('click', () => assignCountry('a'));
-  assignB?.addEventListener('click', () => assignCountry('b'));
-  clearSelection?.addEventListener('click', () => {
-    countryRequestId += 1;
-    comparison.selected = null;
-    comparison.countries.a = null;
-    comparison.countries.b = null;
-
-    document.getElementById('country-data')?.classList.remove('is-visible');
-    document.getElementById('country-metrics').innerHTML = '';
-    document.getElementById('country-data-name').textContent = 'SELECT A COUNTRY';
-    document.getElementById('country-data-status').textContent = 'CLICK A BORDER TO LOAD DATA';
-    if (assignA) assignA.disabled = true;
-    if (assignB) assignB.disabled = true;
-    renderComparison(comparison.countries);
+  const card = new CountryCard($('country-card'), {
+    onClose: () => closeCard(),
+    onCompare: () => {
+      state.comparing = !state.comparing;
+      renderCard();
+    },
+    onFlyTo: (country) => director.frame(...padBox(country.frameBox)),
+    onClearB: () => setB(null),
   });
 
-  createCountriesLayer(viewer, async ({ name, iso3 }) => {
-    const requestId = ++countryRequestId;
-    const panel = document.getElementById('country-data');
-    const title = document.getElementById('country-data-name');
-    const status = document.getElementById('country-data-status');
-    const metrics = document.getElementById('country-metrics');
-    if (!panel || !title || !status || !metrics) return;
-
-    panel.classList.add('is-visible');
-    comparison.selected = { name, iso3 };
-    title.textContent = name;
-    status.textContent = 'FETCHING WORLD BANK DATA...';
-    if (assignA) assignA.disabled = false;
-    if (assignB) assignB.disabled = false;
-    metrics.innerHTML = '';
-
-    const data = await fetchEconomicData(iso3);
-    if (requestId !== countryRequestId) return;
-    const available = Object.values(data).filter(Boolean);
-    status.textContent = available.length ? `LATEST AVAILABLE · ${available.map((metric) => metric.year).sort().at(-1)}` : 'DATA UNAVAILABLE';
-
-    for (const [key, metric] of Object.entries(data)) {
-      const row = document.createElement('div');
-      row.className = 'country-metric';
-      row.innerHTML = `<span>${metric?.label || key}</span><strong>${metric ? metric.format(metric.value) : 'N/A'}</strong>`;
-      metrics.appendChild(row);
-    }
-  }).catch((error) => {
-    console.warn('[WorldView] Country boundaries unavailable:', error);
-  });
-
-  async function assignCountry(slot) {
-    if (!comparison.selected) return;
-    comparison.countries[slot] = {
-      ...comparison.selected,
-      data: await fetchEconomicData(comparison.selected.iso3),
-    };
-    renderComparison(comparison.countries);
-  }
-}
-
-function renderComparison(countries) {
-  const panel = document.getElementById('country-comparison');
-  const status = document.getElementById('comparison-status');
-  const table = document.getElementById('comparison-table');
-  if (!panel || !status || !table) return;
-
-  panel.classList.toggle('is-visible', Boolean(countries.a || countries.b));
-  if (!countries.a || !countries.b) {
-    status.textContent = countries.a || countries.b ? 'ASSIGN ONE MORE COUNTRY' : 'ASSIGN TWO COUNTRIES';
-    table.innerHTML = '';
-    return;
-  }
-
-  status.textContent = `${countries.a.name} VS ${countries.b.name}`;
-  table.innerHTML = `
-    <div class="comparison-row comparison-heading"><span>INDICATOR</span><strong>${countries.a.name}</strong><strong>${countries.b.name}</strong></div>
-    ${['gdp', 'unemployment', 'inflation'].map((key) => {
-      const left = countries.a.data[key];
-      const right = countries.b.data[key];
-      return `<div class="comparison-row"><span>${left?.label || right?.label || key}</span><strong>${left ? left.format(left.value) : 'N/A'}</strong><strong>${right ? right.format(right.value) : 'N/A'}</strong></div>`;
-    }).join('')}
-  `;
-}
-
-function setupUserMarker(viewer) {
-  // Double-click to place marker
-  viewer.screenSpaceEventHandler.setInputAction((click) => {
-    let cartesian = viewer.scene.pickPosition(click.position);
-
-    // Fallback if pickPosition is undefined (terrain depth unavailable)
-    if (!Cesium.defined(cartesian)) {
-      const pickRay = viewer.camera.getPickRay(click.position);
-      cartesian = viewer.scene.globe.pick(pickRay, viewer.scene);
-    }
-
-    if (Cesium.defined(cartesian)) {
-      setMarker(cartesian);
-      // Update hotspot nav marker entry active state
-      const markerItem = document.getElementById('hotspot-marker-item');
-      if (markerItem) {
-        markerItem.classList.add('active');
-      }
-    }
-  }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
-}
-
-function setupLandmarkNavigation(viewer) {
-  const list = document.getElementById('hotspot-list');
-  if (!list) return;
-
-  // Marker quick-visit in hotspot nav
-  const markerItem = document.createElement('div');
-  markerItem.id = 'hotspot-marker-item';
-  markerItem.className = 'hotspot-item';
-  markerItem.innerHTML = `
-    <span class="hotspot-item-name">Marker</span>
-    <span class="hotspot-item-key">M</span>
-  `;
-  markerItem.addEventListener('click', () => {
-    if (hasMarker()) {
-      flyToMarker();
-    }
-  });
-  list.appendChild(markerItem);
-
-  // Populate hotspot list
-  for (const lm of landmarkData) {
-    const item = document.createElement('div');
-    item.className = 'hotspot-item';
-    item.innerHTML = `
-      <span class="hotspot-item-name">${lm.name}</span>
-      ${lm.key ? `<span class="hotspot-item-key">${lm.key}</span>` : ''}
-    `;
-    item.addEventListener('click', () => {
-      flyTo(viewer, lm.lon, lm.lat, lm.zoom);
-    });
-    list.appendChild(item);
-  }
-}
-
-function startHUDUpdates(viewer) {
-  const clockEl = document.getElementById('hud-clock');
-  const coordsEl = document.getElementById('hud-coords');
-  const zoomEl = document.getElementById('hud-zoom');
-  const TILES_LOAD_METRES = 30_000;    // begin loading, stay hidden
-  const TILES_VISIBLE_METRES = 2_500;  // become visible
-
-  let tilesWereVisible = false;
-
-  function updateTilesetState(altitudeMetres) {
-    if (!googleTileset) return;
-
-    const shouldBeVisible = altitudeMetres <= TILES_VISIBLE_METRES;
-    const shouldLoad = altitudeMetres <= TILES_LOAD_METRES;
-
-    if (shouldBeVisible) {
-      googleTileset.show = true;
-      googleTileset.preloadWhenHidden = true;
-
-      // Tiles just became visible — re-clamp marker to tile surface
-      if (!tilesWereVisible && hasMarker()) {
-        reclampMarker();
-      }
-      tilesWereVisible = true;
-
-    } else if (shouldLoad) {
-      googleTileset.show = false;
-      googleTileset.preloadWhenHidden = true;
-      if (tilesWereVisible && hasMarker()) restoreMarker();
-      tilesWereVisible = false;
-
-    } else {
-      googleTileset.show = false;
-      googleTileset.preloadWhenHidden = false;
-      if (tilesWereVisible && hasMarker()) restoreMarker();
-      tilesWereVisible = false;
-    }
-  }
-
-  const update = () => {
-    // Clock
-    const now = new Date();
-    const utc = now.toISOString().substring(11, 19);
-    if (clockEl) clockEl.textContent = `${utc} UTC`;
-
-    // Camera position
-    try {
-      const pos = getCameraPosition(viewer);
-      const lat = pos.lat.toFixed(4);
-      const lon = pos.lon.toFixed(4);
-      const altKm = (pos.alt / 1000).toFixed(1);
-      if (coordsEl) coordsEl.textContent = `LAT ${lat}  LON ${lon}`;
-      if (zoomEl) zoomEl.textContent = `ALT ${altKm} km`;
-      updateTilesetState(pos.alt);
-    } catch {
-      // Camera not ready
-    }
-  };
-
-  update();
-  setInterval(update, 1000);
-}
-
-function bindGlobalShortcuts(viewer) {
-  const landmarkShortcuts = new Map(
-    landmarkData
-      .filter((landmark) => landmark.key)
-      .map((landmark) => [landmark.key.toLowerCase(), landmark])
+  const metricBar = new MetricBar(
+    { tabs: $('metric-tabs'), bins: $('legend-bins'), caption: $('legend-caption') },
+    METRICS,
+    (metric) => selectMetric(metric),
   );
 
-  document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  // ── Data
+  async function loadMetric(metric) {
+    if (state.latest.has(metric.id)) return state.latest.get(metric.id);
+    const raw = await fetchLatest(metric);
+    // Keep only codes we can draw; this drops World Bank aggregates like "World" or "High income".
+    const latest = new Map([...raw].filter(([iso3]) => countries.get(iso3)));
+    state.latest.set(metric.id, latest);
+    const ranked = [...latest].sort((x, y) => y[1].value - x[1].value);
+    state.ranks.set(metric.id, new Map(ranked.map(([iso3], i) => [iso3, i + 1])));
+    return latest;
+  }
 
-    switch (e.key.toLowerCase()) {
-      case 'r':
-        // Reset camera to default view
-        viewer.camera.cancelFlight(); // Immediately cancel any ongoing flight
-        viewer._isInLandmarkMode = false; // Clear landmark mode
-        viewer._isFlyingTo = false; // Clear flying flag
-        viewer._preLandmarkCameraState = null; // Clear stored camera state
-        hideGoogleTilesForFlight();
-        viewer.camera.flyTo({
-          destination: Cesium.Cartesian3.fromDegrees(20, 20, 20_000_000),
-          orientation: { heading: 0, pitch: Cesium.Math.toRadians(-90), roll: 0 },
-          duration: 4.0,
-          easingFunction: Cesium.EasingFunction.CUBIC_IN_OUT,
-        });
-        break;
+  async function selectMetric(metric) {
+    state.metric = metric;
+    metricBar.setActive(metric);
+    refreshHover();
+    metricBar.setLoading(metric);
+    try {
+      const latest = await loadMetric(metric);
+      if (state.metric !== metric) return;
+      state.scale = buildScale(metric, [...latest.values()].map((p) => p.value));
+      countries.setColors((iso3) => state.scale.colorFor(latest.get(iso3)?.value));
+      const years = [...latest.values()].map((p) => Number(p.year));
+      metricBar.setLegend(metric, state.scale, { year: Math.max(...years), count: latest.size });
+    } catch (error) {
+      console.warn(`[WorldView] ${metric.label} unavailable:`, error);
+      if (state.metric === metric) metricBar.setError(metric);
+    }
+    updateFeed();
+    refreshHover();
+    if (card.open) renderCard();
+  }
 
-      case 'f':
-        // Toggle fullscreen
-        if (!document.fullscreenElement) {
-          document.documentElement.requestFullscreen().catch(() => {});
-        } else {
-          document.exitFullscreen();
-        }
-        break;
+  function updateFeed() {
+    const loaded = state.latest.size;
+    if (loaded === 0) hud.setFeed('OFFLINE', 'error');
+    else hud.setFeed(`WORLD BANK ${loaded}/${METRICS.length}`, loaded === METRICS.length ? 'ok' : 'partial');
+  }
 
-      case 'm':
-        // Fly to marker
-        flyToMarker();
-        break;
+  function history(metric, country) {
+    if (!country) return null;
+    const key = `${metric.id}:${country.iso3}`;
+    if (!historyCache.has(key)) {
+      const request = fetchHistory(metric, country.iso3).catch((error) => {
+        historyCache.delete(key);
+        throw error;
+      });
+      historyCache.set(key, request);
+    }
+    return historyCache.get(key);
+  }
 
-      case 'x':
-        // Toggle CRT effect
-        const crtStage = window.__worldview?.postProcessing?.stages?.crt;
-        if (crtStage) {
-          crtStage.enabled = !crtStage.enabled;
-        }
-        break;
+  // ── Selection
+  function renderCard() {
+    if (!state.a) return;
+    card.render({
+      ...state,
+      history: { a: history(state.metric, state.a), b: history(state.metric, state.b) },
+    });
+    document.body.classList.add('has-card');
+  }
 
-      // Sidebar toggle with Tab
-      case 'tab':
-        e.preventDefault();
-        toggleSidebar();
-        break;
+  function setA(country) {
+    state.a = country;
+    state.comparing = false;
+    countries.setSelected('a', country.iso3);
+    setB(null, false);
+    renderCard();
+  }
 
-      default: {
-        const landmark = landmarkShortcuts.get(e.key.toLowerCase());
-        if (landmark) flyTo(viewer, landmark.lon, landmark.lat, landmark.zoom);
-        break;
-      }
+  function setB(country, render = true) {
+    state.b = country;
+    state.comparing = false;
+    countries.setSelected('b', country?.iso3 ?? null);
+    if (render) renderCard();
+  }
+
+  function closeCard() {
+    state.a = state.b = null;
+    state.comparing = false;
+    countries.setSelected('a', null);
+    countries.setSelected('b', null);
+    card.hide();
+    document.body.classList.remove('has-card');
+  }
+
+  function selectCountry(country, { compare = false } = {}) {
+    if (state.a && (compare || state.comparing) && country.iso3 !== state.a.iso3) setB(country);
+    else setA(country);
+  }
+
+  // ── Pointer input
+  const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+  const hoverLabel = $('hover-label');
+  let pendingMove = null;
+  let lastPointer = null;
+  const refreshHover = () => {
+    if (lastPointer && !hoverLabel.hidden) handleHover(lastPointer);
+  };
+  let idleSince = performance.now();
+
+  handler.setInputAction((movement) => {
+    idleSince = performance.now();
+    if (!pendingMove) requestAnimationFrame(() => handleHover(pendingMove));
+    pendingMove = movement.endPosition.clone();
+  }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+
+  function handleHover(position) {
+    pendingMove = null;
+    lastPointer = position;
+    const city = cityLayer.pick(position);
+    const point = pickLonLat(viewer, position);
+    hud.setCursor(point);
+    const country = !city && point ? countries.countryAt(point.lon, point.lat) : null;
+    countries.setHovered(country?.iso3 ?? null);
+    viewer.canvas.style.cursor = city || country ? 'pointer' : '';
+
+    if (city) {
+      showHoverLabel(position, `<b>${city.name}</b><span>CLICK TO FLY IN</span>`);
+    } else if (country) {
+      const datum = state.latest.get(state.metric.id)?.get(country.iso3);
+      const value = datum ? `${state.metric.format(datum.value)} <em>${datum.year}</em>` : 'No data';
+      const hint = state.a && state.a.iso3 !== country.iso3
+        ? (state.comparing ? 'CLICK TO COMPARE' : 'SHIFT + CLICK TO COMPARE')
+        : '';
+      showHoverLabel(position, `<b>${escapeHtml(country.name)}</b><span>${state.metric.label}: ${value}</span>${hint ? `<span class="hint">${hint}</span>` : ''}`);
+    } else {
+      hoverLabel.hidden = true;
+    }
+  }
+
+  function showHoverLabel(position, html) {
+    hoverLabel.innerHTML = html;
+    hoverLabel.hidden = false;
+    const x = Math.min(position.x + 16, window.innerWidth - hoverLabel.offsetWidth - 12);
+    const y = Math.min(position.y + 16, window.innerHeight - hoverLabel.offsetHeight - 12);
+    hoverLabel.style.transform = `translate(${x}px, ${y}px)`;
+  }
+
+  const onClick = (compare) => (click) => {
+    idleSince = performance.now();
+    const city = cityLayer.pick(click.position);
+    if (city) {
+      director.focus(city.lon, city.lat, city.zoom);
+      return;
+    }
+    const point = pickLonLat(viewer, click.position);
+    const country = point && countries.countryAt(point.lon, point.lat);
+    if (country) selectCountry(country, { compare });
+    else if (state.comparing) {
+      state.comparing = false;
+      renderCard();
+    } else if (card.open) closeCard();
+  };
+  handler.setInputAction(onClick(false), Cesium.ScreenSpaceEventType.LEFT_CLICK);
+  handler.setInputAction(onClick(true), Cesium.ScreenSpaceEventType.LEFT_CLICK, Cesium.KeyboardEventModifier.SHIFT);
+
+  handler.setInputAction((click) => {
+    // On photoreal tiles the depth buffer gives the true surface; otherwise use the ellipsoid.
+    let cartesian = tiles.visible && viewer.scene.pickPositionSupported
+      ? viewer.scene.pickPosition(click.position)
+      : undefined;
+    cartesian ??= pickLonLat(viewer, click.position)?.cartesian;
+    if (cartesian) marker.place(cartesian, { onTiles: tiles.visible });
+  }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
+
+  for (const type of ['WHEEL', 'LEFT_DOWN', 'RIGHT_DOWN', 'MIDDLE_DOWN', 'PINCH_START']) {
+    handler.setInputAction(() => { idleSince = performance.now(); }, Cesium.ScreenSpaceEventType[type]);
+  }
+  viewer.canvas.addEventListener('pointerleave', () => {
+    hoverLabel.hidden = true;
+    countries.setHovered(null);
+    hud.setCursor(null);
+  });
+
+  // Slow orbit when nobody is touching the globe.
+  let lastFrame = performance.now();
+  viewer.scene.preRender.addEventListener(() => {
+    const now = performance.now();
+    const dt = (now - lastFrame) / 1000;
+    lastFrame = now;
+    const idle = now - idleSince > IDLE_SPIN_AFTER_MS;
+    if (idle && !director.flying && !card.open && director.altitude > 8_000_000 && document.hasFocus()) {
+      viewer.camera.rotate(Cesium.Cartesian3.UNIT_Z, -0.02 * dt);
     }
   });
+
+  // ── Keyboard
+  const help = $('help');
+  const toggleHelp = (show = help.hidden) => {
+    help.hidden = !show;
+    if (show) help.querySelector('[data-close]').focus();
+  };
+  help.addEventListener('click', (event) => {
+    if (event.target === help || event.target.closest('[data-close]')) toggleHelp(false);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target.closest?.('input, textarea, select')) return;
+    idleSince = performance.now();
+    const key = event.key.toLowerCase();
+
+    if (key === 'escape') {
+      if (!help.hidden) toggleHelp(false);
+      else if (state.comparing) { state.comparing = false; renderCard(); }
+      else if (state.b) setB(null);
+      else if (card.open) closeCard();
+      return;
+    }
+    if (!help.hidden && key !== '?') return;
+
+    const metricIndex = Number(key) - 1;
+    if (Number.isInteger(metricIndex) && METRICS[metricIndex]) {
+      selectMetric(METRICS[metricIndex]);
+      return;
+    }
+    switch (key) {
+      case '?':
+      case 'h':
+        toggleHelp();
+        break;
+      case 'r':
+        director.home();
+        break;
+      case 'm':
+        if (marker.placed) {
+          const { lon, lat, cameraAltitude, onTiles } = marker.placement;
+          director.focus(lon, lat, Math.min(cameraAltitude, 1_500_000), { pitchDegrees: onTiles ? -45 : -89.9 });
+        }
+        break;
+      case 'x':
+        effects.toggle();
+        break;
+      case 'f':
+        if (document.fullscreenElement) document.exitFullscreen();
+        else document.documentElement.requestFullscreen().catch(() => {});
+        break;
+      default:
+    }
+  });
+
+  // ── Data: active metric first, the rest in the background for the country card.
+  boot('CONNECTING TO WORLD BANK', 0.7);
+  await selectMetric(state.metric);
+  Promise.allSettled(METRICS.slice(1).map(loadMetric)).then(() => {
+    updateFeed();
+    if (card.open) renderCard();
+  });
+
+  boot('ONLINE', 1);
+  setTimeout(() => $('boot').classList.add('is-done'), 300);
+  setTimeout(() => $('boot').remove(), 1300);
+
+  if (import.meta.env.DEV) window.__worldview = { viewer, countries, state };
 }
 
-// ── Start ──
-init();
+function padBox([west, south, east, north]) {
+  const padLon = (east - west) * 0.15;
+  const padLat = (north - south) * 0.15;
+  return [west - padLon, Math.max(-89, south - padLat), east + padLon, Math.min(89, north + padLat)];
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+init().catch((error) => {
+  console.error('[WorldView] Initialisation failed:', error);
+  $('boot-status').textContent = `FAILED: ${error.message}`;
+  $('boot').classList.add('is-error');
+});
