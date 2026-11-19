@@ -27,12 +27,15 @@
     <div class="readout"><span>FEED</span><b id="hud-feed" class="feed">CONNECTING</b></div>
   </section>
 
+  <div id="epoch" class="epoch" aria-hidden="true"></div>
+
   <nav class="hud hud-metrics" aria-label="Colour the globe by">
-    <div id="metric-tabs" class="metric-tabs" role="tablist"></div>
     <div class="legend">
       <div id="legend-bins" class="legend-bins"></div>
       <div id="legend-caption" class="legend-caption"></div>
     </div>
+    <div id="metric-tabs" class="metric-tabs" role="tablist"></div>
+    <div id="timeline" class="timeline" role="group" aria-label="Time"></div>
   </nav>
 
   <div class="hud hud-hint" id="hud-hint">
@@ -49,7 +52,10 @@
       <dl>
         <dt>Click country</dt><dd>Open its economic profile</dd>
         <dt><kbd>Shift</kbd> + click</dt><dd>Compare with the open country</dd>
-        <dt>Click city node</dt><dd>Fly in to the city</dd>
+        <dt>Click a hub</dt><dd>Market prices and trading session</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Step through the years</dd>
+        <dt><kbd>Space</kbd></dt><dd>Play the years forward</dd>
+        <dt><kbd>L</kbd></dt><dd>Back to live</dd>
         <dt>Double-click</dt><dd>Drop your marker</dd>
         <dt><kbd>1</kbd>–<kbd>6</kbd></dt><dd>Colour the globe by a metric</dd>
         <dt><kbd>M</kbd></dt><dd>Fly to your marker</dd>
@@ -58,7 +64,7 @@
         <dt><kbd>F</kbd></dt><dd>Fullscreen</dd>
         <dt><kbd>Esc</kbd></dt><dd>Close panels</dd>
       </dl>
-      <p class="help-source">Economic data: World Bank Open Data, latest year reported per country. Basemap © CARTO © OpenStreetMap. Borders: Natural Earth.</p>
+      <p class="help-source">Economic data: World Bank Open Data (annual, from 1990). Exchange rates: ECB reference rates via Frankfurter (from 1999). Commodities: Alpha Vantage. Basemap: Natural Earth or Sentinel-2 (Copernicus, via Cesium ion). Borders: Natural Earth.</p>
       <button type="button" class="btn" data-close>Done</button>
     </div>
   </div>

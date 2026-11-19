@@ -30,8 +30,9 @@ export class Hud {
     this.cursor.textContent = lonLat ? formatLatLon(lonLat.lat, lonLat.lon) : '—';
   }
 
-  setFeed(text, state = 'ok') {
+  setFeed(text, state = 'ok', title = '') {
     this.feed.textContent = text;
     this.feed.dataset.state = state;
+    this.feed.title = title;
   }
 }

@@ -10,17 +10,19 @@ const SELECT_COLORS = {
   a: Cesium.Color.fromCssColorString('#e8fbff'),
   b: Cesium.Color.fromCssColorString('#ffcf7a'),
 };
-const FILL_ALPHA = 0.78;
+const FILL_ALPHA = 0.66;
 const HOVER_ALPHA = 0.95;
 // Fill fades out as the camera descends so city-level imagery stays readable.
 const FADE_START_METRES = 2_500_000;
 const FADE_END_METRES = 300_000;
+const TWEEN_MS = 650;
 
 export class CountriesLayer {
   constructor(viewer) {
     this.viewer = viewer;
     this.countries = new Map(); // iso3 -> { iso3, name, continent, label, polygons, bbox, instanceIds }
-    this.colors = new Map(); // iso3 -> css colour
+    this.colors = new Map(); // iso3 -> Cesium.Color currently shown (null = no fill)
+    this.tween = null; // { start, from: Map, to: Map }
     this.fill = null;
     this.hovered = null;
     this.selection = { a: null, b: null };
@@ -85,6 +87,7 @@ export class CountriesLayer {
     for (const country of this.countries.values()) country.frameBox = frameBoxOf(country);
 
     this.viewer.scene.postRender.addEventListener(() => this.#updateAltitudeFade());
+    this.viewer.scene.preRender.addEventListener(() => this.#stepTween());
     await waitForReady(this.viewer.scene, this.fill);
     this.#applyColors();
     return this;
@@ -94,9 +97,36 @@ export class CountriesLayer {
     return this.countries.get(iso3) || null;
   }
 
-  /** @param colorFor (iso3) => css colour */
-  setColors(colorFor) {
-    for (const iso3 of this.countries.keys()) this.colors.set(iso3, colorFor(iso3));
+  /**
+   * @param colorFor (iso3) => css colour or null
+   * @param animate  blend from the current colours instead of switching instantly
+   */
+  setColors(colorFor, { animate = true } = {}) {
+    const to = new Map();
+    for (const iso3 of this.countries.keys()) {
+      const css = colorFor(iso3);
+      to.set(iso3, css ? Cesium.Color.fromCssColorString(css) : null);
+    }
+    if (!animate || this.colors.size === 0) {
+      this.tween = null;
+      this.colors = to;
+      this.#applyColors();
+      return;
+    }
+    this.tween = { start: performance.now(), from: new Map(this.colors), to };
+  }
+
+  #stepTween() {
+    if (!this.tween) return;
+    const { start, from, to } = this.tween;
+    const raw = Math.min(1, (performance.now() - start) / TWEEN_MS);
+    const t = raw < 0.5 ? 2 * raw * raw : 1 - (-2 * raw + 2) ** 2 / 2; // ease in-out
+    for (const [iso3, target] of to) {
+      const origin = from.get(iso3);
+      if (raw === 1 || !origin || !target) this.colors.set(iso3, target);
+      else this.colors.set(iso3, Cesium.Color.lerp(origin, target, t, new Cesium.Color()));
+    }
+    if (raw === 1) this.tween = null;
     this.#applyColors();
   }
 
@@ -155,11 +185,11 @@ export class CountriesLayer {
   #applyCountry(iso3) {
     if (!this.fill?.ready) return;
     const country = this.countries.get(iso3);
-    const css = this.colors.get(iso3);
-    let color = css ? Cesium.Color.fromCssColorString(css) : Cesium.Color.TRANSPARENT;
+    const base = this.colors.get(iso3);
+    let color = base ?? Cesium.Color.TRANSPARENT;
     const hovered = this.hovered === iso3;
     if (hovered) color = Cesium.Color.lerp(color, Cesium.Color.WHITE, 0.25, new Cesium.Color());
-    color = color.withAlpha((hovered ? HOVER_ALPHA : FILL_ALPHA) * this.altitudeAlpha * (css ? 1 : 0));
+    color = color.withAlpha((hovered ? HOVER_ALPHA : FILL_ALPHA) * this.altitudeAlpha * (base ? 1 : 0));
     const value = Cesium.ColorGeometryInstanceAttribute.toValue(color);
     for (const id of country.instanceIds) {
       const attributes = this.fill.getGeometryInstanceAttributes(id);

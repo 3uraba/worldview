@@ -9,19 +9,33 @@ const MAX_ZOOM_METRES = 40_000_000;
 const RETURN_ALTITUDE_METRES = 2_000_000;
 const BACKGROUND = '#03060b';
 
+const SENTINEL2_ASSET_ID = 3954; // Cesium Ion global Sentinel-2 imagery
+
+/**
+ * Basemap: Sentinel-2 satellite imagery when a Cesium Ion token is configured, otherwise
+ * the Natural Earth II imagery bundled with Cesium (offline, no key, low resolution).
+ * Both are pushed dark and desaturated so the data layer carries the colour.
+ * (CARTO's free basemaps now return an "API key required" placeholder, so they're not used.)
+ */
+function createBasemap(useIon) {
+  const provider = useIon
+    ? Cesium.IonImageryProvider.fromAssetId(SENTINEL2_ASSET_ID)
+    : Cesium.TileMapServiceImageryProvider.fromUrl(Cesium.buildModuleUrl('Assets/Textures/NaturalEarthII'));
+  const layer = Cesium.ImageryLayer.fromProviderAsync(provider);
+  layer.brightness = useIon ? 0.32 : 0.38;
+  layer.contrast = 1.25;
+  layer.saturation = 0.15;
+  layer.gamma = 1.1;
+  return layer;
+}
+
 export function createGlobe(containerId) {
-  const imagery = new Cesium.UrlTemplateImageryProvider({
-    url: 'https://basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}.png',
-    credit: new Cesium.Credit('© CARTO © OpenStreetMap contributors'),
-    maximumLevel: 18,
-  });
-  const labels = new Cesium.UrlTemplateImageryProvider({
-    url: 'https://basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}.png',
-    maximumLevel: 18,
-  });
+  const token = import.meta.env.VITE_CESIUM_ION_TOKEN;
+  if (token) Cesium.Ion.defaultAccessToken = token;
+  const basemap = createBasemap(Boolean(token));
 
   const viewer = new Cesium.Viewer(containerId, {
-    baseLayer: new Cesium.ImageryLayer(imagery),
+    baseLayer: basemap,
     animation: false,
     timeline: false,
     fullscreenButton: false,
@@ -40,9 +54,12 @@ export function createGlobe(containerId) {
     msaaSamples: 4,
   });
 
-  // Place-name labels sit above the data layer only when zoomed in, where they help.
-  const labelLayer = viewer.imageryLayers.addImageryProvider(labels);
-  labelLayer.alpha = 0;
+  // If the Ion imagery can't load (bad token, no access), fall back to the bundled imagery.
+  basemap.errorEvent.addEventListener((error) => {
+    console.warn('[WorldView] Satellite basemap unavailable, using Natural Earth:', error);
+    viewer.imageryLayers.remove(basemap);
+    viewer.imageryLayers.add(createBasemap(false), 0);
+  });
 
   const { scene, camera } = viewer;
   scene.backgroundColor = Cesium.Color.fromCssColorString(BACKGROUND);
@@ -82,12 +99,6 @@ export function createGlobe(containerId) {
   controller.inertiaZoom = 0.8;
 
   camera.setView(homeView());
-
-  scene.postRender.addEventListener(() => {
-    const height = camera.positionCartographic.height;
-    // Fade labels in between 3,000 km and 800 km.
-    labelLayer.alpha = Cesium.Math.clamp((3_000_000 - height) / 2_200_000, 0, 1);
-  });
 
   return viewer;
 }

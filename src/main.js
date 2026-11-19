@@ -1,5 +1,5 @@
 /**
- * WorldView entry point: builds the globe, layers and UI, and routes input.
+ * WorldView entry point: builds the globe, layers and UI, holds app state, routes input.
  */
 import * as Cesium from 'cesium';
 import './styles.css';
@@ -9,26 +9,39 @@ import { PhotorealTiles } from './layers/photoreal-tiles.js';
 import { CountriesLayer } from './layers/countries.js';
 import { CitiesLayer } from './layers/cities.js';
 import { UserMarker } from './layers/user-marker.js';
-import { METRICS, fetchLatest, fetchHistory } from './data/economy.js';
+import { METRICS, fetchPanel } from './data/economy.js';
 import { buildScale } from './data/color-scales.js';
+import { fetchLatestRates, fetchYearRates, quote, currencyHome, FX_FIRST_YEAR } from './data/fx.js';
+import { fetchCommodities, priceAt, commoditiesAvailable } from './data/commodities.js';
+import { Timeline } from './data/timeline.js';
 import { Hud } from './ui/hud.js';
 import { MetricBar } from './ui/metric-bar.js';
 import { CountryCard } from './ui/country-card.js';
+import { HubCard } from './ui/hub-card.js';
+import { TimelineBar } from './ui/timeline-bar.js';
+import { escapeHtml } from './ui/dom.js';
 import cities from './data/cities.json';
 
 const $ = (id) => document.getElementById(id);
 const IDLE_SPIN_AFTER_MS = 45_000;
+const FX_POLL_MS = 15 * 60 * 1000;
+const COMMODITY_POLL_MS = 10 * 60 * 1000;
 
 const state = {
   metric: METRICS[0],
-  latest: new Map(), // metricId -> Map<iso3, {value, year}>
-  ranks: new Map(), // metricId -> Map<iso3, rank>
-  scale: null,
+  panels: new Map(), // metricId -> Panel
+  scales: new Map(), // metricId -> scale built over every year, so colours mean the same in 1995 and today
+  snapshotCache: new Map(), // `${metricId}:${year}` -> { snapshot, ranks }
   a: null,
   b: null,
   comparing: false,
+  hub: null, // city whose market card is open
+  fx: new Map(), // 'live' | year -> rates table (or null before 1999)
+  fxStatus: 'loading',
+  commodities: null,
+  commoditiesStatus: commoditiesAvailable ? 'loading' : 'off',
 };
-const historyCache = new Map();
+const timeline = new Timeline();
 
 function boot(message, progress) {
   $('boot-status').textContent = message;
@@ -53,7 +66,8 @@ async function init() {
   const countries = await new CountriesLayer(viewer).load(`${import.meta.env.BASE_URL}data/countries.geojson`);
   const cityLayer = new CitiesLayer(viewer, cities);
 
-  const card = new CountryCard($('country-card'), {
+  const cardRoot = $('country-card');
+  const countryCard = new CountryCard(cardRoot, {
     onClose: () => closeCard(),
     onCompare: () => {
       state.comparing = !state.comparing;
@@ -62,76 +76,195 @@ async function init() {
     onFlyTo: (country) => director.frame(...padBox(country.frameBox)),
     onClearB: () => setB(null),
   });
+  const hubCard = new HubCard(cardRoot, {
+    onClose: () => closeCard(),
+    onFlyTo: (city) => director.focus(city.lon, city.lat, city.zoom),
+  });
 
   const metricBar = new MetricBar(
     { tabs: $('metric-tabs'), bins: $('legend-bins'), caption: $('legend-caption') },
     METRICS,
     (metric) => selectMetric(metric),
   );
+  new TimelineBar($('timeline'), timeline);
 
-  // ── Data
-  async function loadMetric(metric) {
-    if (state.latest.has(metric.id)) return state.latest.get(metric.id);
-    const raw = await fetchLatest(metric);
-    // Keep only codes we can draw; this drops World Bank aggregates like "World" or "High income".
-    const latest = new Map([...raw].filter(([iso3]) => countries.get(iso3)));
-    state.latest.set(metric.id, latest);
-    const ranked = [...latest].sort((x, y) => y[1].value - x[1].value);
-    state.ranks.set(metric.id, new Map(ranked.map(([iso3], i) => [iso3, i + 1])));
-    return latest;
+  // ── Economic panels
+  async function loadPanel(metric) {
+    if (state.panels.has(metric.id)) return state.panels.get(metric.id);
+    const panel = await fetchPanel(metric, (iso3) => Boolean(countries.get(iso3)));
+    state.panels.set(metric.id, panel);
+    state.scales.set(metric.id, buildScale(metric, panel.allValues()));
+    return panel;
+  }
+
+  function snapshotFor(metric, year) {
+    const key = `${metric.id}:${year ?? 'live'}`;
+    if (!state.snapshotCache.has(key)) {
+      const panel = state.panels.get(metric.id);
+      if (!panel) return null;
+      const snapshot = panel.snapshot(year);
+      const ranked = [...snapshot].sort((x, y) => y[1].value - x[1].value);
+      state.snapshotCache.set(key, { snapshot, ranks: new Map(ranked.map(([iso3], i) => [iso3, i + 1])) });
+    }
+    return state.snapshotCache.get(key);
+  }
+
+  function recolor({ animate = true } = {}) {
+    const metric = state.metric;
+    const entry = snapshotFor(metric, timeline.year);
+    const scale = state.scales.get(metric.id);
+    if (!entry || !scale) return;
+    countries.setColors((iso3) => scale.colorFor(entry.snapshot.get(iso3)?.value), { animate });
+    metricBar.setLegend(metric, scale, {
+      count: entry.snapshot.size,
+      when: timeline.year === null ? 'latest reported' : String(timeline.year),
+    });
   }
 
   async function selectMetric(metric) {
     state.metric = metric;
     metricBar.setActive(metric);
-    refreshHover();
-    metricBar.setLoading(metric);
+    if (!state.panels.has(metric.id)) metricBar.setLoading(metric);
     try {
-      const latest = await loadMetric(metric);
+      await loadPanel(metric);
       if (state.metric !== metric) return;
-      state.scale = buildScale(metric, [...latest.values()].map((p) => p.value));
-      countries.setColors((iso3) => state.scale.colorFor(latest.get(iso3)?.value));
-      const years = [...latest.values()].map((p) => Number(p.year));
-      metricBar.setLegend(metric, state.scale, { year: Math.max(...years), count: latest.size });
+      recolor();
     } catch (error) {
       console.warn(`[WorldView] ${metric.label} unavailable:`, error);
       if (state.metric === metric) metricBar.setError(metric);
     }
     updateFeed();
     refreshHover();
-    if (card.open) renderCard();
+    renderCard();
+  }
+
+  // ── FX and commodities
+  async function ensureFx(year) {
+    const key = year ?? 'live';
+    if (state.fx.has(key)) {
+      state.fxStatus = state.fx.get(key) ? 'ok' : 'none';
+      return state.fx.get(key);
+    }
+    state.fxStatus = 'loading';
+    try {
+      const table = year === null ? await fetchLatestRates() : await fetchYearRates(year);
+      state.fx.set(key, table);
+      if (timeline.year === year) state.fxStatus = table ? 'ok' : 'none';
+      return table;
+    } catch (error) {
+      console.warn('[WorldView] FX unavailable:', error);
+      if (timeline.year === year) state.fxStatus = 'error';
+      return null;
+    }
+  }
+
+  async function pollFx() {
+    const previous = state.fx.get('live');
+    state.fx.delete('live');
+    const table = await ensureFx(null);
+    if (!table) {
+      if (previous) state.fx.set('live', previous);
+      return;
+    }
+    if (timeline.live && previous && previous.date !== table.date) rippleHubs();
+    if (timeline.live) renderCard();
+    updateFeed();
+  }
+
+  async function pollCommodities() {
+    if (!commoditiesAvailable) return;
+    try {
+      const fresh = await fetchCommodities();
+      const before = state.commodities;
+      state.commodities = fresh;
+      state.commoditiesStatus = 'ok';
+      if (before && timeline.live) {
+        const changed = [...fresh.keys()].filter((id) => priceAt(fresh.get(id))?.value !== priceAt(before.get(id))?.value);
+        if (changed.length) rippleHubs((city) => city.market.commodities.some((id) => changed.includes(id)));
+      }
+    } catch (error) {
+      console.warn('[WorldView] Market feed unavailable:', error);
+      if (!state.commodities) state.commoditiesStatus = 'error';
+    }
+    updateFeed();
+    renderCard();
+  }
+
+  /** Send a ripple from hubs, coloured by how their currency (or first commodity) moved. */
+  function rippleHubs(filter = () => true) {
+    const year = timeline.year;
+    const fx = state.fx.get(year ?? 'live');
+    for (const city of cityLayer.hubs) {
+      if (!filter(city)) continue;
+      const { currency, commodities: ids } = city.market;
+      let change = null;
+      if (currency !== 'USD') change = quote(fx, currencyHome(currency), year)?.change ?? null;
+      if (change === null && ids.length) change = priceAt(state.commodities?.get(ids[0]), year)?.change ?? null;
+      setTimeout(() => cityLayer.ripple(city, change ?? 0), Math.random() * 500);
+    }
   }
 
   function updateFeed() {
-    const loaded = state.latest.size;
-    if (loaded === 0) hud.setFeed('OFFLINE', 'error');
-    else hud.setFeed(`WORLD BANK ${loaded}/${METRICS.length}`, loaded === METRICS.length ? 'ok' : 'partial');
+    const sources = [
+      ['World Bank', state.panels.size > 0],
+      ['ECB FX', state.fx.has('live') && state.fx.get('live') !== null],
+      ...(commoditiesAvailable ? [['Commodities', state.commoditiesStatus === 'ok']] : []),
+    ];
+    const up = sources.filter(([, ok]) => ok).length;
+    const title = sources.map(([name, ok]) => `${name}: ${ok ? 'connected' : 'unavailable'}`).join('\n');
+    if (!timeline.live) hud.setFeed(`ARCHIVE ${timeline.year}`, 'archive', title);
+    else if (up === 0) hud.setFeed('OFFLINE', 'error', title);
+    else hud.setFeed(`LIVE ${up}/${sources.length}`, up === sources.length ? 'ok' : 'partial', title);
   }
 
-  function history(metric, country) {
-    if (!country) return null;
-    const key = `${metric.id}:${country.iso3}`;
-    if (!historyCache.has(key)) {
-      const request = fetchHistory(metric, country.iso3).catch((error) => {
-        historyCache.delete(key);
-        throw error;
-      });
-      historyCache.set(key, request);
-    }
-    return historyCache.get(key);
-  }
+  // ── Timeline
+  timeline.onChange(async () => {
+    const year = timeline.year;
+    document.body.classList.toggle('is-archive', year !== null);
+    $('epoch').textContent = year ?? '';
+    cityLayer.setArchive(year !== null);
+    recolor();
+    updateFeed();
+    refreshHover();
+    renderCard();
+    if (year !== null && year < FX_FIRST_YEAR) state.fxStatus = 'none';
+    await ensureFx(year);
+    if (timeline.year !== year) return;
+    renderCard();
+    rippleHubs();
+  });
 
-  // ── Selection
+  // ── Cards
   function renderCard() {
-    if (!state.a) return;
-    card.render({
-      ...state,
-      history: { a: history(state.metric, state.a), b: history(state.metric, state.b) },
-    });
+    const year = timeline.year;
+    if (state.hub) {
+      hubCard.render({
+        city: state.hub, year,
+        fx: state.fx.get(year ?? 'live') ?? null, fxStatus: state.fxStatus,
+        commodities: state.commodities, commoditiesStatus: state.commoditiesStatus,
+      });
+    } else if (state.a) {
+      const snapshots = new Map();
+      const ranks = new Map();
+      for (const metric of METRICS) {
+        const entry = snapshotFor(metric, year);
+        if (!entry) continue;
+        snapshots.set(metric.id, entry.snapshot);
+        ranks.set(metric.id, entry.ranks);
+      }
+      countryCard.render({
+        a: state.a, b: state.b, comparing: state.comparing, metric: state.metric, year,
+        snapshots, ranks, panels: state.panels,
+        fx: state.fx.get(year ?? 'live') ?? null, fxStatus: state.fxStatus,
+      });
+    } else {
+      return;
+    }
     document.body.classList.add('has-card');
   }
 
   function setA(country) {
+    state.hub = null;
     state.a = country;
     state.comparing = false;
     countries.setSelected('a', country.iso3);
@@ -146,12 +279,19 @@ async function init() {
     if (render) renderCard();
   }
 
+  function openHub(city) {
+    closeCard();
+    state.hub = city;
+    renderCard();
+  }
+
   function closeCard() {
-    state.a = state.b = null;
+    state.a = state.b = state.hub = null;
     state.comparing = false;
     countries.setSelected('a', null);
     countries.setSelected('b', null);
-    card.hide();
+    cardRoot.hidden = true;
+    cardRoot.replaceChildren();
     document.body.classList.remove('has-card');
   }
 
@@ -165,10 +305,10 @@ async function init() {
   const hoverLabel = $('hover-label');
   let pendingMove = null;
   let lastPointer = null;
+  let idleSince = performance.now();
   const refreshHover = () => {
     if (lastPointer && !hoverLabel.hidden) handleHover(lastPointer);
   };
-  let idleSince = performance.now();
 
   handler.setInputAction((movement) => {
     idleSince = performance.now();
@@ -187,12 +327,12 @@ async function init() {
     viewer.canvas.style.cursor = city || country ? 'pointer' : '';
 
     if (city) {
-      showHoverLabel(position, `<b>${city.name}</b><span>CLICK TO FLY IN</span>`);
+      showHoverLabel(position, `<b>${escapeHtml(city.name)}</b><span>${city.market ? 'Market hub · click for prices' : 'Click to fly in'}</span>`);
     } else if (country) {
-      const datum = state.latest.get(state.metric.id)?.get(country.iso3);
+      const datum = snapshotFor(state.metric, timeline.year)?.snapshot.get(country.iso3);
       const value = datum ? `${state.metric.format(datum.value)} <em>${datum.year}</em>` : 'No data';
       const hint = state.a && state.a.iso3 !== country.iso3
-        ? (state.comparing ? 'CLICK TO COMPARE' : 'SHIFT + CLICK TO COMPARE')
+        ? (state.comparing ? 'Click to compare' : 'Shift + click to compare')
         : '';
       showHoverLabel(position, `<b>${escapeHtml(country.name)}</b><span>${state.metric.label}: ${value}</span>${hint ? `<span class="hint">${hint}</span>` : ''}`);
     } else {
@@ -212,7 +352,8 @@ async function init() {
     idleSince = performance.now();
     const city = cityLayer.pick(click.position);
     if (city) {
-      director.focus(city.lon, city.lat, city.zoom);
+      if (city.market) openHub(city);
+      else director.focus(city.lon, city.lat, city.zoom);
       return;
     }
     const point = pickLonLat(viewer, click.position);
@@ -221,7 +362,7 @@ async function init() {
     else if (state.comparing) {
       state.comparing = false;
       renderCard();
-    } else if (card.open) closeCard();
+    } else if (!cardRoot.hidden) closeCard();
   };
   handler.setInputAction(onClick(false), Cesium.ScreenSpaceEventType.LEFT_CLICK);
   handler.setInputAction(onClick(true), Cesium.ScreenSpaceEventType.LEFT_CLICK, Cesium.KeyboardEventModifier.SHIFT);
@@ -251,7 +392,7 @@ async function init() {
     const dt = (now - lastFrame) / 1000;
     lastFrame = now;
     const idle = now - idleSince > IDLE_SPIN_AFTER_MS;
-    if (idle && !director.flying && !card.open && director.altitude > 8_000_000 && document.hasFocus()) {
+    if (idle && !director.flying && cardRoot.hidden && director.altitude > 8_000_000 && document.hasFocus()) {
       viewer.camera.rotate(Cesium.Cartesian3.UNIT_Z, -0.02 * dt);
     }
   });
@@ -268,7 +409,7 @@ async function init() {
 
   document.addEventListener('keydown', (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.target.closest?.('input, textarea, select')) return;
+    if (event.target.closest?.('input:not([type=range]), textarea, select')) return;
     idleSince = performance.now();
     const key = event.key.toLowerCase();
 
@@ -276,7 +417,7 @@ async function init() {
       if (!help.hidden) toggleHelp(false);
       else if (state.comparing) { state.comparing = false; renderCard(); }
       else if (state.b) setB(null);
-      else if (card.open) closeCard();
+      else if (!cardRoot.hidden) closeCard();
       return;
     }
     if (!help.hidden && key !== '?') return;
@@ -287,6 +428,23 @@ async function init() {
       return;
     }
     switch (key) {
+      case 'arrowleft':
+      case 'arrowright':
+        // The slider handles its own arrows when focused.
+        if (event.target.matches?.('input[type=range]')) return;
+        event.preventDefault();
+        timeline.pause();
+        timeline.step(key === 'arrowleft' ? -1 : 1);
+        break;
+      case ' ':
+        if (event.target.closest?.('button')) return;
+        event.preventDefault();
+        timeline.toggle();
+        break;
+      case 'l':
+        timeline.pause();
+        timeline.set(null);
+        break;
       case '?':
       case 'h':
         toggleHelp();
@@ -311,29 +469,29 @@ async function init() {
     }
   });
 
-  // ── Data: active metric first, the rest in the background for the country card.
-  boot('CONNECTING TO WORLD BANK', 0.7);
+  // ── Data: active metric first, everything else in the background.
+  boot('CONNECTING TO DATA FEEDS', 0.7);
   await selectMetric(state.metric);
-  Promise.allSettled(METRICS.slice(1).map(loadMetric)).then(() => {
+  Promise.allSettled(METRICS.slice(1).map(loadPanel)).then(() => {
     updateFeed();
-    if (card.open) renderCard();
+    renderCard();
   });
+  pollFx();
+  pollCommodities();
+  setInterval(pollFx, FX_POLL_MS);
+  setInterval(pollCommodities, COMMODITY_POLL_MS);
 
   boot('ONLINE', 1);
   setTimeout(() => $('boot').classList.add('is-done'), 300);
   setTimeout(() => $('boot').remove(), 1300);
 
-  if (import.meta.env.DEV) window.__worldview = { viewer, countries, state };
+  if (import.meta.env.MODE !== 'production') window.__worldview = { viewer, countries, cityLayer, state, timeline };
 }
 
 function padBox([west, south, east, north]) {
   const padLon = (east - west) * 0.15;
   const padLat = (north - south) * 0.15;
   return [west - padLon, Math.max(-89, south - padLat), east + padLon, Math.min(89, north + padLat)];
-}
-
-function escapeHtml(text) {
-  return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
 init().catch((error) => {
