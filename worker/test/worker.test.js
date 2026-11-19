@@ -40,37 +40,37 @@ test('cleanSeries drops placeholders, sorts oldest first, trims monthly to 1989+
 
 test('commodities: first request fetches, second is served from cache', async () => {
   const e = env();
-  const first = await (await get('/commodities', e)).json();
+  const first = await (await get('/api/commodities', e)).json();
   assert.equal(first.items.length, 10);
   assert.equal(first.items[0].daily, null, 'daily failed so it is null');
   assert.deepEqual(first.items[0].monthly, [{ date: '2024-02-01', value: 2 }]);
   const upstreamCalls = calls.length;
   assert.equal(upstreamCalls, 13);
-  await get('/commodities', e);
+  await get('/api/commodities', e);
   assert.equal(calls.length, upstreamCalls, 'no new upstream calls: failures are backed off, successes cached');
 });
 
 test('commodities: quota error keeps the last good copy', async () => {
   const e = env();
-  await get('/commodities', e);
+  await get('/api/commodities', e);
   for (const [key, value] of memory) memory.set(key, { ...value, fetchedAt: 0 }); // make everything stale
   responder = () => ({ Note: 'quota' });
-  const body = await (await get('/commodities', e)).json();
+  const body = await (await get('/api/commodities', e)).json();
   await Promise.all(background);
   assert.equal(body.items.length, 10);
   assert.deepEqual([...memory.values()].filter((v) => !v.failed)[0].data, [{ date: '2024-02-01', value: 2 }]);
 });
 
 test('commodities without a key is a clear 503', async () => {
-  const res = await get('/commodities', { __memoryStore: env().__memoryStore });
+  const res = await get('/api/commodities', { __memoryStore: env().__memoryStore });
   assert.equal(res.status, 503);
 });
 
 test('fx proxies to Frankfurter and rejects odd paths', async () => {
   responder = () => ({ base: 'USD', rates: { JPY: 150 } });
-  const res = await get('/fx/latest?base=USD');
+  const res = await get('/api/fx/latest?base=USD');
   assert.equal(res.status, 200);
   assert.equal(calls[0], 'https://api.frankfurter.dev/v1/latest?base=USD');
   assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*');
-  assert.equal((await get('/fx/a%2F..%2Fsecret')).status, 400);
+  assert.equal((await get('/api/fx/a%2F..%2Fsecret')).status, 400);
 });

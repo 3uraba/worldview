@@ -86,7 +86,7 @@ export class HubCard {
       const cell = el('div', 'card-value');
       const item = s.commodities?.get(id);
       const price = priceAt(item, year);
-      if (!commoditiesAvailable) {
+      if (!commoditiesAvailable || s.commoditiesStatus === 'error') {
         cell.append(el('b', 'is-empty', 'Feed offline'));
       } else if (s.commoditiesStatus === 'loading') {
         cell.append(el('b', 'is-pending', '···'));
@@ -105,7 +105,7 @@ export class HubCard {
       table.append(row);
     }
 
-    if (market.commodities.length && !commoditiesAvailable) {
+    if (market.commodities.length && (!commoditiesAvailable || s.commoditiesStatus === 'error')) {
       table.append(el('p', 'card-note', 'Commodity prices need the market feed. See README → Market feed.'));
     }
 

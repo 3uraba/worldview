@@ -51,28 +51,39 @@ npm run build    # production build in dist/
 
 Commodity prices come from [Alpha Vantage](https://www.alphavantage.co/). Its key must not ship in browser code, so the feed runs as a Cloudflare Worker (`worker/`) that keeps the key server-side. Alpha Vantage's free tier allows 25 requests a day. The Worker stores every response and refreshes on a 6-hour cron, using about 22 requests a day. If the quota is hit it keeps serving the last good copy.
 
-**Locally:** put `ALPHAVANTAGE_KEY=...` in `.env`, then run the feed in one terminal:
+**Locally:** put `ALPHAVANTAGE_KEY=...` in `.env`, then run the feed in one terminal and the app in another. The dev server forwards `/api` to the feed.
 
 ```bash
 npm run feed
 ```
 
-and the app, pointed at the feed, in another:
-
 ```bash
-VITE_FEED_URL=http://localhost:8787 npm run dev
+npm run dev
 ```
 
-**Deploy** (free Cloudflare account):
+## Deploying
+
+One Cloudflare Worker (`worldview`, configured in `wrangler.jsonc`) serves both the site and the feed: `/api/*` runs `worker/src/index.js`, and everything else is the built site from `dist/`.
+
+First time only:
 
 ```bash
-cd worker
 npx wrangler login
-npx wrangler secret put ALPHAVANTAGE_KEY
-npx wrangler deploy
 ```
 
-Then set `VITE_FEED_URL` to the Worker's URL when building the site, and set `ALLOWED_ORIGINS` in `worker/wrangler.toml` to your site's address. For one global cache instead of one per datacentre, bind a KV namespace as described in `wrangler.toml`.
+```bash
+npx wrangler secret put ALPHAVANTAGE_KEY
+```
+
+Then, every time you want to publish:
+
+```bash
+npm run deploy
+```
+
+That builds the site and uploads it with the feed to https://worldview.y3uraba.workers.dev. To run the full Cloudflare setup locally, put `ALPHAVANTAGE_KEY=...` in `.dev.vars` (gitignored) and run `npm run build && npx wrangler dev`.
+
+For one global cache instead of one per datacentre, bind a KV namespace as described in `wrangler.jsonc`.
 
 The free key gives monthly prices for all ten commodities. Daily prices for WTI, Brent and natural gas are requested too. If your key doesn't return them, the live view falls back to the latest monthly average.
 
@@ -83,7 +94,7 @@ See `.env.example`. Everything is optional:
 | Variable | Effect |
 | --- | --- |
 | `VITE_CESIUM_ION_TOKEN` | Sentinel-2 satellite basemap and Google 3D Tiles. Without it: bundled Natural Earth imagery. |
-| `VITE_FEED_URL` | Market feed URL: enables commodities and caches FX. |
+| `VITE_FEED_URL` | Where the feed lives. Default `/api` (same Worker). Set to `off` to run without it. |
 | `ALPHAVANTAGE_KEY` | Only for `npm run feed`. Never prefix it with `VITE_`. |
 
 ## Project layout
@@ -99,7 +110,8 @@ src/data/sessions.js          hub trading-session status
 src/data/color-scales.js      choropleth ramps
 src/layers/                   countries, city/hub nodes, marker, 3D tiles
 src/ui/                       HUD, metric bar, timeline, country and hub cards, chart
-worker/                       Cloudflare Worker market feed (+ tests)
+wrangler.jsonc                Cloudflare Worker config (site + feed)
+worker/                       the feed's Worker code (+ tests)
 scripts/build-countries.mjs   regenerates public/data/countries.geojson
 scripts/dev-feed.mjs          runs the Worker locally under Node
 ```
