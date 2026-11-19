@@ -25,5 +25,10 @@ export default defineConfig({
   server: {
     port: 5173,
     open: true,
+    // The market feed: run `npm run feed` alongside `npm run dev`.
+    proxy: { '/api': 'http://localhost:8787' },
+  },
+  preview: {
+    proxy: { '/api': 'http://localhost:8787' },
   },
 });

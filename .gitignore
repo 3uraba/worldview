@@ -4,3 +4,5 @@ dist
 .env.*
 !.env.example
 credentials.json
+.dev.vars
+.wrangler

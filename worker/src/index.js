@@ -1,8 +1,10 @@
 /**
- * WorldView market feed — a Cloudflare Worker.
+ * WorldView Worker: serves the built site (static assets from dist/) and the market feed.
  *
- *   GET /commodities   commodity benchmark prices (Alpha Vantage), monthly history + daily where available
- *   GET /fx/*          ECB reference rates, proxied to Frankfurter (/fx/latest → /v1/latest)
+ *   GET /api/commodities   commodity benchmark prices (Alpha Vantage), monthly history + daily where available
+ *   GET /api/fx/*          ECB reference rates, proxied to Frankfurter (/api/fx/latest → /v1/latest)
+ *   GET /api/health        feed status
+ *   anything else          the site (handled by Cloudflare's asset serving before this code runs)
  *
  * Alpha Vantage's free tier allows 25 requests a day, so every upstream response is stored
  * and only refreshed when stale. A cron trigger keeps entries warm; if the upstream fails or
@@ -43,6 +45,11 @@ export default {
     if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, cors);
 
     const url = new URL(request.url);
+    if (!url.pathname.startsWith('/api/')) {
+      // Normally unreachable: wrangler.jsonc routes only /api/* to this code. Kept for safety.
+      return env.ASSETS ? env.ASSETS.fetch(request) : json({ error: 'Not found' }, 404, cors);
+    }
+    url.pathname = url.pathname.slice('/api'.length);
     try {
       if (url.pathname === '/commodities') {
         if (!env.ALPHAVANTAGE_KEY) return json({ error: 'ALPHAVANTAGE_KEY is not configured' }, 503, cors);
@@ -52,7 +59,7 @@ export default {
       if (url.pathname.startsWith('/fx/')) {
         return await fx(url, env, cors);
       }
-      if (url.pathname === '/' || url.pathname === '/health') {
+      if (url.pathname === '/health') {
         return json({ ok: true, commodities: Boolean(env.ALPHAVANTAGE_KEY) }, 200, cors);
       }
       return json({ error: 'Not found' }, 404, cors);
