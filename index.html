@@ -3,93 +3,73 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WORLDVIEW — Geospatial Intelligence Dashboard</title>
-  <meta name="description" content="Real-time 3D geospatial intelligence dashboard with satellite tracking, flight monitoring, seismic activity, and surveillance feeds." />
+  <title>WorldView</title>
+  <meta name="description" content="A 3D globe of the world economy. Click any country to read its GDP, growth, inflation, unemployment and population, and compare two countries side by side." />
+  <meta name="theme-color" content="#03060b" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="styles.css" />
-  <script src="https://unpkg.com/satellite.js@5.0.0/dist/satellite.min.js"></script>
 </head>
 <body>
-  <!-- ═══ GLOBE CONTAINER ═══ -->
-  <div id="cesium-container"></div>
+  <div id="globe"></div>
+  <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
-  <!-- ═══ HUD OVERLAY ═══ -->
-  <div id="hud-overlay">
-    <div id="hud-top-left">
-      <div class="hud-brand">
-        <span class="hud-brand-icon">◉</span>
-        <span class="hud-brand-text">WORLDVIEW</span>
-        <span class="hud-brand-version">v1.0</span>
-      </div>
-      <div class="hud-classification">UNCLASSIFIED // OPEN SOURCE INTELLIGENCE</div>
+  <header class="hud hud-brand">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>WORLDVIEW</div>
+    <div class="brand-sub">GLOBAL ECONOMIC MONITOR</div>
+  </header>
+
+  <section class="hud hud-telemetry" aria-label="Telemetry">
+    <div class="readout"><span>UTC</span><b id="hud-clock">--:--:--</b></div>
+    <div class="readout"><span>CURSOR</span><b id="hud-cursor">—</b></div>
+    <div class="readout"><span>ALT</span><b id="hud-alt">—</b></div>
+    <div class="readout"><span>FEED</span><b id="hud-feed" class="feed">CONNECTING</b></div>
+  </section>
+
+  <nav class="hud hud-metrics" aria-label="Colour the globe by">
+    <div id="metric-tabs" class="metric-tabs" role="tablist"></div>
+    <div class="legend">
+      <div id="legend-bins" class="legend-bins"></div>
+      <div id="legend-caption" class="legend-caption"></div>
     </div>
-    <div id="hud-top-right">
-      <div id="hud-clock" class="hud-data">--:--:-- UTC</div>
-      <div id="hud-coords" class="hud-data">LAT -- LON -- ALT --</div>
-      <div id="hud-zoom" class="hud-data">ALT --</div>
-    </div>
-    <div id="hud-bottom">
-      <div id="hud-object-count" class="hud-data">READY</div>
+  </nav>
+
+  <div class="hud hud-hint" id="hud-hint">
+    Click a country · Double-click to drop a marker · <kbd>?</kbd> Controls
+  </div>
+
+  <div id="hover-label" class="hover-label" hidden></div>
+
+  <aside id="country-card" class="card" hidden aria-live="polite"></aside>
+
+  <div id="help" class="help" hidden role="dialog" aria-modal="true" aria-labelledby="help-title">
+    <div class="help-panel">
+      <h2 id="help-title">Controls</h2>
+      <dl>
+        <dt>Click country</dt><dd>Open its economic profile</dd>
+        <dt><kbd>Shift</kbd> + click</dt><dd>Compare with the open country</dd>
+        <dt>Click city node</dt><dd>Fly in to the city</dd>
+        <dt>Double-click</dt><dd>Drop your marker</dd>
+        <dt><kbd>1</kbd>–<kbd>6</kbd></dt><dd>Colour the globe by a metric</dd>
+        <dt><kbd>M</kbd></dt><dd>Fly to your marker</dd>
+        <dt><kbd>R</kbd></dt><dd>Reset the view</dd>
+        <dt><kbd>X</kbd></dt><dd>Toggle the scanline effect</dd>
+        <dt><kbd>F</kbd></dt><dd>Fullscreen</dd>
+        <dt><kbd>Esc</kbd></dt><dd>Close panels</dd>
+      </dl>
+      <p class="help-source">Economic data: World Bank Open Data, latest year reported per country. Basemap © CARTO © OpenStreetMap. Borders: Natural Earth.</p>
+      <button type="button" class="btn" data-close>Done</button>
     </div>
   </div>
 
-  <!-- ═══ SIDEBAR ═══ -->
-  <div id="sidebar" class="sidebar-open">
-    <div id="sidebar-header">
-      <h2>CONTROL PANEL</h2>
-      <button id="sidebar-toggle" title="Toggle sidebar (Tab)">◀</button>
-    </div>
-    <div id="sidebar-content">
-      <div class="sidebar-section">
-        <h3 class="section-title">HOTSPOT NAV</h3>
-        <div id="hotspot-list" class="hotspot-list"></div>
-      </div>
-      <div id="country-data" class="sidebar-section country-data-panel">
-        <div class="country-data-header">
-          <h3 class="section-title">COUNTRY ECONOMICS</h3>
-          <button id="clear-country-selection" class="country-clear-btn" title="Clear country selection" aria-label="Clear country selection">X</button>
-        </div>
-        <div id="country-data-name" class="country-data-name">SELECT A COUNTRY</div>
-        <div id="country-data-status" class="country-data-status">CLICK A BORDER TO LOAD DATA</div>
-        <div class="country-assignments">
-          <button id="assign-country-a" class="country-assign-btn" disabled>SET AS COUNTRY A</button>
-          <button id="assign-country-b" class="country-assign-btn" disabled>SET AS COUNTRY B</button>
-        </div>
-        <div id="country-metrics" class="country-metrics"></div>
-      </div>
-      <div id="country-comparison" class="sidebar-section country-comparison-panel">
-        <h3 class="section-title">ECONOMIC COMPARISON</h3>
-        <div id="comparison-status" class="country-data-status">ASSIGN TWO COUNTRIES</div>
-        <div id="comparison-table" class="comparison-table"></div>
-      </div>
-      <div class="sidebar-section">
-        <h3 class="section-title">SHORTCUTS</h3>
-        <div class="shortcuts-list">
-          <div class="shortcut"><kbd>Tab</kbd> Toggle sidebar</div>
-          <div class="shortcut"><kbd>M</kbd> Fly to marker</div>
-          <div class="shortcut"><kbd>X</kbd> Toggle CRT</div>
-          <div class="shortcut"><kbd>R</kbd> Reset camera</div>
-          <div class="shortcut"><kbd>F</kbd> Fullscreen</div>
-        </div>
-      </div>
-    </div>
+  <div id="boot" class="boot">
+    <div class="boot-ring" aria-hidden="true"></div>
+    <div class="boot-title">WORLDVIEW</div>
+    <div id="boot-status" class="boot-status">INITIALISING RENDERER</div>
+    <div class="boot-bar"><div id="boot-bar"></div></div>
   </div>
 
-  <!-- ═══ LOADING SCREEN ═══ -->
-  <div id="loading-screen">
-    <div class="loading-content">
-      <div class="loading-spinner"></div>
-      <div class="loading-text">INITIALIZING WORLDVIEW</div>
-      <div class="loading-subtext">Establishing data links...</div>
-      <div class="loading-progress">
-        <div id="loading-bar" class="loading-bar"></div>
-      </div>
-    </div>
-  </div>
-
-  <script type="module" src="src/main.js"></script>
+  <script type="module" src="/src/main.js"></script>
 </body>
 </html>

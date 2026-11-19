@@ -1,123 +1,240 @@
+/**
+ * Country choropleth: filled polygons coloured by the active metric, thin borders,
+ * hover highlight and selection outlines. Hit testing is done in lon/lat space so
+ * hover stays cheap (no GPU pick pass per mouse move).
+ */
 import * as Cesium from 'cesium';
 
-const COUNTRIES_URL = 'https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson';
-const WORLD_BANK_URL = 'https://api.worldbank.org/v2/country';
-
-const INDICATORS = {
-  gdp: { code: 'NY.GDP.MKTP.CD', label: 'GDP', format: formatCurrency },
-  unemployment: { code: 'SL.UEM.TOTL.ZS', label: 'Unemployment', format: formatPercent },
-  inflation: { code: 'FP.CPI.TOTL.ZG', label: 'Inflation', format: formatPercent },
+const BORDER_COLOR = Cesium.Color.fromCssColorString('#8fd8ff').withAlpha(0.22);
+const SELECT_COLORS = {
+  a: Cesium.Color.fromCssColorString('#e8fbff'),
+  b: Cesium.Color.fromCssColorString('#ffcf7a'),
 };
+const FILL_ALPHA = 0.78;
+const HOVER_ALPHA = 0.95;
+// Fill fades out as the camera descends so city-level imagery stays readable.
+const FADE_START_METRES = 2_500_000;
+const FADE_END_METRES = 300_000;
 
-export async function createCountriesLayer(viewer, onCountrySelected) {
-  const response = await fetch(COUNTRIES_URL);
-  if (!response.ok) throw new Error(`Country boundaries returned ${response.status}`);
-  const geojson = await response.json();
-  const dataSource = new Cesium.CustomDataSource('countries');
-  const countryFeatures = geojson.features.filter((feature) => feature.geometry?.coordinates);
-
-  for (const feature of countryFeatures) {
-    const properties = feature.properties || {};
-    const name = properties.name || 'Unknown country';
-    const iso3 = properties['ISO3166-1-Alpha-3'];
-    for (const ring of getRings(feature.geometry)) {
-      if (ring.length < 2) continue;
-      dataSource.entities.add({
-        name,
-        polyline: {
-          positions: Cesium.Cartesian3.fromDegreesArray(ring.flat()),
-          width: 1.5,
-          material: Cesium.Color.BLACK,
-          clampToGround: true,
-        },
-        properties: { layerType: 'country', countryName: name, iso3 },
-      });
-    }
+export class CountriesLayer {
+  constructor(viewer) {
+    this.viewer = viewer;
+    this.countries = new Map(); // iso3 -> { iso3, name, continent, label, polygons, bbox, instanceIds }
+    this.colors = new Map(); // iso3 -> css colour
+    this.fill = null;
+    this.hovered = null;
+    this.selection = { a: null, b: null };
+    this.selectionPrimitives = { a: null, b: null };
+    this.altitudeAlpha = 1;
   }
 
-  viewer.dataSources.add(dataSource);
-  const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
-  handler.setInputAction((click) => {
-    const picked = viewer.scene.pick(click.position);
-    const pickedEntity = picked?.id;
-    const pickedCountry = pickedEntity?.properties?.layerType?.getValue?.() === 'country'
-      ? { name: getProperty(pickedEntity.properties, 'countryName'), iso3: getProperty(pickedEntity.properties, 'iso3') }
-      : null;
-    const cartesian = viewer.camera.getPickRay(click.position)
-      && viewer.scene.globe.pick(viewer.camera.getPickRay(click.position), viewer.scene);
-    const cartographic = cartesian && Cesium.Cartographic.fromCartesian(cartesian);
-    const clickedCountry = pickedCountry || (cartographic && findCountryAt(geojson.features, Cesium.Math.toDegrees(cartographic.longitude), Cesium.Math.toDegrees(cartographic.latitude)));
-    if (clickedCountry?.iso3 && clickedCountry.iso3 !== '-99') onCountrySelected(clickedCountry);
-  }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+  async load(url) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Country boundaries returned ${response.status}`);
+    const geojson = await response.json();
 
-  return dataSource;
-}
+    const fillInstances = [];
+    const borderInstances = [];
 
-function getRings(geometry) {
-  return geometry.type === 'Polygon'
-    ? geometry.coordinates
-    : geometry.coordinates.flat(1);
-}
-
-function findCountryAt(features, longitude, latitude) {
-  for (const feature of features) {
-    const polygons = feature.geometry.type === 'Polygon'
-      ? [feature.geometry.coordinates]
-      : feature.geometry.coordinates;
-    if (polygons.some((rings) => pointInPolygon([longitude, latitude], rings))) {
-      const properties = feature.properties || {};
-      return {
-        name: properties.name || 'Selected country',
-        iso3: properties['ISO3166-1-Alpha-3'],
+    for (const feature of geojson.features) {
+      const { name, iso3, continent, label } = feature.properties;
+      // Several Natural Earth features can share a code (e.g. overseas territories).
+      const country = this.countries.get(iso3) || {
+        iso3, name, continent, label, polygons: [], bbox: [180, 90, -180, -90], instanceIds: [],
       };
+      if (!this.countries.has(iso3)) this.countries.set(iso3, country);
+
+      for (const rings of feature.geometry.coordinates) {
+        const outer = rings[0];
+        const polygonBox = bboxOf(outer);
+        country.polygons.push({ rings, bbox: polygonBox });
+        expand(country.bbox, polygonBox);
+
+        const id = `${iso3}#${country.instanceIds.length}`;
+        country.instanceIds.push(id);
+        fillInstances.push(new Cesium.GeometryInstance({
+          id,
+          geometry: new Cesium.PolygonGeometry({
+            polygonHierarchy: new Cesium.PolygonHierarchy(
+              toPositions(outer),
+              rings.slice(1).map((hole) => new Cesium.PolygonHierarchy(toPositions(hole))),
+            ),
+            arcType: Cesium.ArcType.RHUMB,
+          }),
+          attributes: {
+            color: Cesium.ColorGeometryInstanceAttribute.fromColor(Cesium.Color.TRANSPARENT),
+          },
+        }));
+        for (const ring of rings) borderInstances.push(lineInstance(ring, BORDER_COLOR));
+      }
+    }
+
+    this.fill = this.viewer.scene.groundPrimitives.add(new Cesium.GroundPrimitive({
+      geometryInstances: fillInstances,
+      appearance: new Cesium.PerInstanceColorAppearance({ flat: true, translucent: true }),
+      classificationType: Cesium.ClassificationType.TERRAIN,
+      asynchronous: true,
+      releaseGeometryInstances: true,
+    }));
+    this.viewer.scene.groundPrimitives.add(new Cesium.GroundPolylinePrimitive({
+      geometryInstances: borderInstances,
+      appearance: new Cesium.PolylineColorAppearance(),
+      classificationType: Cesium.ClassificationType.TERRAIN,
+    }));
+
+    for (const country of this.countries.values()) country.frameBox = frameBoxOf(country);
+
+    this.viewer.scene.postRender.addEventListener(() => this.#updateAltitudeFade());
+    await waitForReady(this.viewer.scene, this.fill);
+    this.#applyColors();
+    return this;
+  }
+
+  get(iso3) {
+    return this.countries.get(iso3) || null;
+  }
+
+  /** @param colorFor (iso3) => css colour */
+  setColors(colorFor) {
+    for (const iso3 of this.countries.keys()) this.colors.set(iso3, colorFor(iso3));
+    this.#applyColors();
+  }
+
+  setHovered(iso3) {
+    if (this.hovered === iso3) return;
+    const previous = this.hovered;
+    this.hovered = iso3;
+    if (previous) this.#applyCountry(previous);
+    if (iso3) this.#applyCountry(iso3);
+  }
+
+  /** Outline a country in slot 'a' or 'b'; pass null to clear the slot. */
+  setSelected(slot, iso3) {
+    if (this.selection[slot] === iso3) return;
+    this.selection[slot] = iso3;
+    const primitives = this.viewer.scene.groundPrimitives;
+    if (this.selectionPrimitives[slot]) primitives.remove(this.selectionPrimitives[slot]);
+    this.selectionPrimitives[slot] = null;
+
+    const country = iso3 && this.get(iso3);
+    if (!country) return;
+    const instances = country.polygons.map(({ rings }) => lineInstance(rings[0], SELECT_COLORS[slot], 3));
+    this.selectionPrimitives[slot] = primitives.add(new Cesium.GroundPolylinePrimitive({
+      geometryInstances: instances,
+      appearance: new Cesium.PolylineColorAppearance(),
+      classificationType: Cesium.ClassificationType.TERRAIN,
+    }));
+  }
+
+  /** @returns country at a lon/lat, or null */
+  countryAt(lon, lat) {
+    for (const country of this.countries.values()) {
+      if (!inBox(country.bbox, lon, lat)) continue;
+      for (const polygon of country.polygons) {
+        if (inBox(polygon.bbox, lon, lat) && pointInPolygon(lon, lat, polygon.rings)) return country;
+      }
+    }
+    return null;
+  }
+
+  #updateAltitudeFade() {
+    const height = this.viewer.camera.positionCartographic.height;
+    const t = Cesium.Math.clamp((height - FADE_END_METRES) / (FADE_START_METRES - FADE_END_METRES), 0, 1);
+    const alpha = Math.round(t * 20) / 20; // quantised so we only re-colour on real change
+    if (alpha === this.altitudeAlpha) return;
+    this.altitudeAlpha = alpha;
+    this.fill.show = alpha > 0;
+    this.#applyColors();
+  }
+
+  #applyColors() {
+    if (!this.fill?.ready) return;
+    for (const iso3 of this.countries.keys()) this.#applyCountry(iso3);
+  }
+
+  #applyCountry(iso3) {
+    if (!this.fill?.ready) return;
+    const country = this.countries.get(iso3);
+    const css = this.colors.get(iso3);
+    let color = css ? Cesium.Color.fromCssColorString(css) : Cesium.Color.TRANSPARENT;
+    const hovered = this.hovered === iso3;
+    if (hovered) color = Cesium.Color.lerp(color, Cesium.Color.WHITE, 0.25, new Cesium.Color());
+    color = color.withAlpha((hovered ? HOVER_ALPHA : FILL_ALPHA) * this.altitudeAlpha * (css ? 1 : 0));
+    const value = Cesium.ColorGeometryInstanceAttribute.toValue(color);
+    for (const id of country.instanceIds) {
+      const attributes = this.fill.getGeometryInstanceAttributes(id);
+      if (attributes) attributes.color = value;
     }
   }
-  return null;
 }
 
-function pointInPolygon(point, rings) {
-  if (!pointInRing(point, rings[0])) return false;
-  return !rings.slice(1).some((hole) => pointInRing(point, hole));
+function toPositions(ring) {
+  return Cesium.Cartesian3.fromDegreesArray(ring.flat());
 }
 
-function pointInRing([longitude, latitude], ring) {
+function lineInstance(ring, color, width = 1) {
+  return new Cesium.GeometryInstance({
+    geometry: new Cesium.GroundPolylineGeometry({ positions: toPositions(ring), width }),
+    attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) },
+  });
+}
+
+function waitForReady(scene, primitive) {
+  return new Promise((resolve) => {
+    const remove = scene.postRender.addEventListener(() => {
+      if (primitive.ready) {
+        remove();
+        resolve();
+      }
+    });
+  });
+}
+
+/**
+ * The box to frame when focusing a country. Countries with far-flung territory
+ * (Russia across the antimeridian, France with French Guiana) frame their largest landmass.
+ */
+function frameBoxOf(country) {
+  const [west, , east] = country.bbox;
+  if (east - west < 90) return country.bbox;
+  const area = ([w, s, e, n]) => (e - w) * (n - s);
+  return country.polygons.reduce((best, p) => (area(p.bbox) > area(best) ? p.bbox : best), country.polygons[0].bbox);
+}
+
+function bboxOf(ring) {
+  const box = [180, 90, -180, -90];
+  for (const [lon, lat] of ring) {
+    if (lon < box[0]) box[0] = lon;
+    if (lat < box[1]) box[1] = lat;
+    if (lon > box[2]) box[2] = lon;
+    if (lat > box[3]) box[3] = lat;
+  }
+  return box;
+}
+
+function expand(box, other) {
+  box[0] = Math.min(box[0], other[0]);
+  box[1] = Math.min(box[1], other[1]);
+  box[2] = Math.max(box[2], other[2]);
+  box[3] = Math.max(box[3], other[3]);
+}
+
+function inBox([west, south, east, north], lon, lat) {
+  return lon >= west && lon <= east && lat >= south && lat <= north;
+}
+
+function pointInPolygon(lon, lat, rings) {
+  if (!pointInRing(lon, lat, rings[0])) return false;
+  for (let i = 1; i < rings.length; i++) if (pointInRing(lon, lat, rings[i])) return false;
+  return true;
+}
+
+function pointInRing(lon, lat, ring) {
   let inside = false;
-  for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index++) {
-    const [currentLongitude, currentLatitude] = ring[index];
-    const [previousLongitude, previousLatitude] = ring[previous];
-    const intersects = currentLatitude > latitude !== previousLatitude > latitude
-      && longitude < ((previousLongitude - currentLongitude) * (latitude - currentLatitude))
-        / (previousLatitude - currentLatitude) + currentLongitude;
-    if (intersects) inside = !inside;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
-}
-
-export async function fetchEconomicData(iso3) {
-  const entries = await Promise.all(Object.entries(INDICATORS).map(async ([key, indicator]) => {
-    try {
-      const response = await fetch(`${WORLD_BANK_URL}/${iso3}/indicator/${indicator.code}?format=json&per_page=20`);
-      if (!response.ok) throw new Error(`World Bank returned ${response.status}`);
-      const payload = await response.json();
-      const row = payload[1]?.find((item) => item.value !== null);
-      return [key, row ? { value: row.value, year: row.date, label: indicator.label, format: indicator.format } : null];
-    } catch (error) {
-      console.warn(`[WorldView] ${indicator.label} unavailable for ${iso3}:`, error);
-      return [key, null];
-    }
-  }));
-
-  return Object.fromEntries(entries);
-}
-
-function getProperty(properties, key) {
-  return properties[key]?.getValue?.() || properties[key];
-}
-
-function formatCurrency(value) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2 }).format(value);
-}
-
-function formatPercent(value) {
-  return `${Number(value).toFixed(2)}%`;
 }
