@@ -1,0 +1,20 @@
+name = "worldview-feed"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Refresh stale commodity series every 6 hours (Alpha Vantage free tier: 25 requests/day).
+[triggers]
+crons = ["17 */6 * * *"]
+
+[vars]
+# Comma-separated list of sites allowed to call the feed, e.g. "https://worldview.example.com,http://localhost:5173".
+ALLOWED_ORIGINS = "*"
+
+# Optional: one global cache instead of per-datacentre. Create with
+#   npx wrangler kv namespace create FEED_CACHE
+# and paste the id below.
+# [[kv_namespaces]]
+# binding = "FEED_CACHE"
+# id = ""
+
+# Secret (never commit it):  npx wrangler secret put ALPHAVANTAGE_KEY

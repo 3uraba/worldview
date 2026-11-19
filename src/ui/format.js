@@ -36,3 +36,16 @@ export function ordinal(n) {
   const v = n % 100;
   return n + (suffix[(v - 20) % 10] || suffix[v] || suffix[0]);
 }
+
+/** Exchange rates: enough precision to see daily moves at any magnitude. */
+export function formatRate(value) {
+  const digits = value >= 1000 ? 0 : value >= 10 ? 2 : 4;
+  return value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+/** Prices: compact for big numbers, two decimals otherwise. */
+export function formatPrice(value) {
+  return value >= 10_000
+    ? value.toLocaleString('en-US', { maximumFractionDigits: 0 })
+    : value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}

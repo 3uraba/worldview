@@ -1,0 +1,225 @@
+/**
+ * WorldView market feed — a Cloudflare Worker.
+ *
+ *   GET /commodities   commodity benchmark prices (Alpha Vantage), monthly history + daily where available
+ *   GET /fx/*          ECB reference rates, proxied to Frankfurter (/fx/latest → /v1/latest)
+ *
+ * Alpha Vantage's free tier allows 25 requests a day, so every upstream response is stored
+ * and only refreshed when stale. A cron trigger keeps entries warm; if the upstream fails or
+ * the quota is hit, the last good copy is served.
+ *
+ * Secrets / vars:  ALPHAVANTAGE_KEY (secret, required for /commodities)
+ *                  ALLOWED_ORIGINS  (comma-separated, optional; default "*")
+ * Optional KV binding FEED_CACHE gives one global cache instead of per-datacentre caching.
+ */
+
+export const COMMODITIES = [
+  { id: 'WTI', daily: true },
+  { id: 'BRENT', daily: true },
+  { id: 'NATURAL_GAS', daily: true },
+  { id: 'COPPER' },
+  { id: 'ALUMINUM' },
+  { id: 'WHEAT' },
+  { id: 'CORN' },
+  { id: 'COFFEE' },
+  { id: 'SUGAR' },
+  { id: 'COTTON' },
+];
+
+const HOUR = 3_600_000;
+const MONTHLY_TTL = 24 * HOUR;
+const DAILY_TTL = 6 * HOUR;
+const FX_LIVE_TTL = 15 * 60 * 1000;
+const FX_HISTORY_TTL = 30 * 24 * HOUR;
+const MONTHLY_FROM = '1989-01-01'; // the slider starts at 1990 and needs the year before for change
+const DAILY_POINTS = 400;
+const AV_SPACING_MS = 1_200; // stay under Alpha Vantage's per-second burst limit
+const FAILURE_BACKOFF = HOUR; // a series that has never loaded is retried at most hourly
+
+export default {
+  async fetch(request, env, ctx) {
+    const cors = corsHeaders(request, env);
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405, cors);
+
+    const url = new URL(request.url);
+    try {
+      if (url.pathname === '/commodities') {
+        if (!env.ALPHAVANTAGE_KEY) return json({ error: 'ALPHAVANTAGE_KEY is not configured' }, 503, cors);
+        const body = await commodities(env, ctx);
+        return json(body, 200, { ...cors, 'Cache-Control': 'public, max-age=300' });
+      }
+      if (url.pathname.startsWith('/fx/')) {
+        return await fx(url, env, cors);
+      }
+      if (url.pathname === '/' || url.pathname === '/health') {
+        return json({ ok: true, commodities: Boolean(env.ALPHAVANTAGE_KEY) }, 200, cors);
+      }
+      return json({ error: 'Not found' }, 404, cors);
+    } catch (error) {
+      return json({ error: error.message }, 502, cors);
+    }
+  },
+
+  /** Cron: refresh anything stale so visitors rarely wait on the upstream. */
+  async scheduled(_event, env, ctx) {
+    if (env.ALPHAVANTAGE_KEY) ctx.waitUntil(commodities(env, ctx, { refreshAll: true }));
+  },
+};
+
+// ── Commodities ──────────────────────────────────────────────────────────
+
+async function commodities(env, ctx, { refreshAll = false } = {}) {
+  const store = createStore(env);
+  const jobs = COMMODITIES.flatMap(({ id, daily }) => [
+    { id, interval: 'monthly', ttl: MONTHLY_TTL },
+    ...(daily ? [{ id, interval: 'daily', ttl: DAILY_TTL }] : []),
+  ]);
+
+  const entries = new Map();
+  const stale = [];
+  for (const job of jobs) {
+    const entry = await store.get(avKey(job));
+    entries.set(avKey(job), entry);
+    const ttl = entry?.failed ? FAILURE_BACKOFF : job.ttl;
+    if (!entry || Date.now() - entry.fetchedAt > ttl) stale.push(job);
+  }
+
+  const refresh = async () => {
+    for (const [i, job] of stale.entries()) {
+      if (i > 0) await sleep(AV_SPACING_MS);
+      let fresh;
+      try {
+        fresh = await fetchAlphaVantage(job, env.ALPHAVANTAGE_KEY);
+      } catch (error) {
+        const previous = entries.get(avKey(job));
+        // Quota hit or upstream down: keep serving the last good copy.
+        if (previous && !previous.failed) continue;
+        // Never loaded: remember the failure so we back off instead of retrying per request.
+        fresh = { fetchedAt: Date.now(), failed: true, error: error.message };
+      }
+      entries.set(avKey(job), fresh);
+      await store.put(avKey(job), fresh);
+    }
+  };
+
+  // Wait only for series we have never fetched; refresh merely-stale ones in the background.
+  const missing = stale.some((job) => !entries.get(avKey(job)));
+  if (missing || refreshAll) await refresh();
+  else if (stale.length) ctx.waitUntil(refresh());
+
+  const items = COMMODITIES.map(({ id }) => {
+    const usable = (entry) => (entry && !entry.failed ? entry : null);
+    const monthly = usable(entries.get(avKey({ id, interval: 'monthly' })));
+    const daily = usable(entries.get(avKey({ id, interval: 'daily' })));
+    if (!monthly) return null;
+    return {
+      id,
+      name: monthly.name,
+      unit: monthly.unit,
+      monthly: monthly.data,
+      daily: daily?.data ?? null,
+      fetchedAt: new Date(Math.max(monthly.fetchedAt, daily?.fetchedAt ?? 0)).toISOString(),
+    };
+  }).filter(Boolean);
+
+  return { source: 'Alpha Vantage', items };
+}
+
+export async function fetchAlphaVantage({ id, interval }, key) {
+  const url = `https://www.alphavantage.co/query?function=${id}&interval=${interval}&apikey=${encodeURIComponent(key)}`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Alpha Vantage returned ${response.status}`);
+  const payload = await response.json();
+  // Quota and key problems come back as 200 with an "Information" or "Note" message.
+  if (!Array.isArray(payload.data)) throw new Error(payload.Information || payload.Note || payload['Error Message'] || 'No data');
+  return { fetchedAt: Date.now(), name: payload.name, unit: payload.unit, data: cleanSeries(payload.data, interval) };
+}
+
+/** Oldest first, numeric, without the "." placeholders Alpha Vantage uses for missing days. */
+export function cleanSeries(rows, interval) {
+  const points = rows
+    .filter((row) => row.value !== '.' && row.value !== '' && Number.isFinite(Number(row.value)))
+    .map((row) => ({ date: row.date, value: Number(row.value) }))
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+  return interval === 'daily'
+    ? points.slice(-DAILY_POINTS)
+    : points.filter((p) => p.date >= MONTHLY_FROM);
+}
+
+const avKey = ({ id, interval }) => `av:${id}:${interval}`;
+
+// ── FX proxy ─────────────────────────────────────────────────────────────
+
+async function fx(url, env, cors) {
+  const path = url.pathname.slice('/fx/'.length);
+  if (!/^[\w.\-]+$/.test(path)) return json({ error: 'Bad FX path' }, 400, cors);
+  const upstream = `https://api.frankfurter.dev/v1/${path}${url.search}`;
+  // A fixed past date never changes; "latest" and open-ended ranges do.
+  const isHistorical = /^\d{4}-\d{2}-\d{2}$/.test(path) && path < new Date().toISOString().slice(0, 10);
+  const ttl = isHistorical ? FX_HISTORY_TTL : FX_LIVE_TTL;
+
+  const store = createStore(env);
+  const key = `fx:${path}${url.search}`;
+  const cached = await store.get(key);
+  if (cached && Date.now() - cached.fetchedAt < ttl) {
+    return json(cached.body, 200, { ...cors, 'Cache-Control': `public, max-age=${Math.round(ttl / 1000)}` });
+  }
+  const response = await fetch(upstream);
+  if (!response.ok) {
+    if (cached) return json(cached.body, 200, cors);
+    return json({ error: `Frankfurter returned ${response.status}` }, 502, cors);
+  }
+  const body = await response.json();
+  await store.put(key, { fetchedAt: Date.now(), body });
+  return json(body, 200, { ...cors, 'Cache-Control': `public, max-age=${Math.round(ttl / 1000)}` });
+}
+
+// ── Storage: KV when bound, otherwise the datacentre's Cache API ──────────
+
+export function createStore(env) {
+  if (env.FEED_CACHE) {
+    return {
+      get: (key) => env.FEED_CACHE.get(key, 'json'),
+      put: (key, value) => env.FEED_CACHE.put(key, JSON.stringify(value)),
+    };
+  }
+  if (env.__memoryStore) return env.__memoryStore; // local runner / tests
+  const cache = caches.default;
+  const toRequest = (key) => new Request(`https://worldview-feed.internal/${encodeURIComponent(key)}`);
+  return {
+    async get(key) {
+      const hit = await cache.match(toRequest(key));
+      return hit ? hit.json() : null;
+    },
+    put(key, value) {
+      // Kept for 30 days; freshness is decided by our own fetchedAt, so stale copies remain usable.
+      return cache.put(toRequest(key), new Response(JSON.stringify(value), {
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=2592000' },
+      }));
+    },
+  };
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────
+
+function corsHeaders(request, env) {
+  const allowed = (env.ALLOWED_ORIGINS || '*').split(',').map((s) => s.trim());
+  const origin = request.headers.get('Origin');
+  const allow = allowed.includes('*') ? '*' : allowed.includes(origin) ? origin : allowed[0];
+  return {
+    'Access-Control-Allow-Origin': allow,
+    'Access-Control-Allow-Methods': 'GET, OPTIONS',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
+
+function json(body, status, headers = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers },
+  });
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -15,8 +15,9 @@ const svg = (tag, attrs = {}) => {
 /**
  * @param series [{ name, slot: 'a'|'b', points: [{year, value}] }]
  * @param metric { format }
+ * @param options { markYear } — draw a marker at this year (the timeline position)
  */
-export function lineChart(series, metric) {
+export function lineChart(series, metric, { markYear = null } = {}) {
   const all = series.flatMap((s) => s.points);
   const years = all.map((p) => p.year);
   const values = all.map((p) => p.value);
@@ -56,6 +57,14 @@ export function lineChart(series, metric) {
     axis.append(label);
   }
   root.append(axis);
+
+  if (markYear !== null && markYear >= x0 && markYear <= x1) {
+    const x = sx(markYear);
+    root.append(svg('line', { x1: x, x2: x, y1: PAD.top, y2: H - PAD.bottom, class: 'lc-mark' }));
+    const label = svg('text', { x, y: PAD.top - 2, 'text-anchor': 'middle', class: 'lc-mark-label' });
+    label.textContent = markYear;
+    root.append(label);
+  }
 
   for (const s of series) {
     if (s.points.length < 2) continue;
