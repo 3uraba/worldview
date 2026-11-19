@@ -32,7 +32,7 @@ export class MetricBar {
     }
   }
 
-  setLegend(metric, scale, { year, count }) {
+  setLegend(metric, scale, { when, count }) {
     this.binsEl.replaceChildren();
     for (const bin of scale.bins) {
       const swatch = document.createElement('div');
@@ -52,7 +52,8 @@ export class MetricBar {
     this.binsEl.append(ticks);
 
     const noData = `<span class="legend-nodata"><i style="--c:${NO_DATA_COLOR}"></i>No data</span>`;
-    this.captionEl.innerHTML = `${metric.label} · ${metric.unit} · ${count} countries · latest ${year}${noData}`;
+    this.captionEl.innerHTML = `${metric.label} · ${metric.unit} · ${count} countries · ${when}${noData}`;
+    this.captionEl.title = "Colour bands are computed over every year, so a colour means the same value in 1995 as today.";
   }
 
   setLoading(metric) {
