@@ -49,7 +49,7 @@ function boot(message, progress) {
 }
 
 async function init() {
-  boot('INITIALISING RENDERER', 0.15);
+  boot('Starting renderer…', 0.15);
   const viewer = createGlobe('globe');
   const effects = new PostProcessing(viewer);
   const tiles = new PhotorealTiles(viewer);
@@ -62,7 +62,7 @@ async function init() {
   tiles.onVisibilityChange((visible) => marker.setSurface(visible));
   tiles.init();
 
-  boot('LOADING BORDERS', 0.35);
+  boot('Loading borders…', 0.35);
   const countries = await new CountriesLayer(viewer).load(`${import.meta.env.BASE_URL}data/countries.geojson`);
   const cityLayer = new CitiesLayer(viewer, cities);
 
@@ -470,7 +470,7 @@ async function init() {
   });
 
   // ── Data: active metric first, everything else in the background.
-  boot('CONNECTING TO DATA FEEDS', 0.7);
+  boot('Connecting to data…', 0.7);
   await selectMetric(state.metric);
   Promise.allSettled(METRICS.slice(1).map(loadPanel)).then(() => {
     updateFeed();
@@ -481,7 +481,7 @@ async function init() {
   setInterval(pollFx, FX_POLL_MS);
   setInterval(pollCommodities, COMMODITY_POLL_MS);
 
-  boot('ONLINE', 1);
+  boot('Ready', 1);
   setTimeout(() => $('boot').classList.add('is-done'), 300);
   setTimeout(() => $('boot').remove(), 1300);
 
@@ -496,6 +496,6 @@ function padBox([west, south, east, north]) {
 
 init().catch((error) => {
   console.error('[WorldView] Initialisation failed:', error);
-  $('boot-status').textContent = `FAILED: ${error.message}`;
+  $('boot-status').textContent = `Couldn't start: ${error.message}`;
   $('boot').classList.add('is-error');
 });

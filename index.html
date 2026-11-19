@@ -69,11 +69,11 @@
     </div>
   </div>
 
-  <div id="boot" class="boot">
-    <div class="boot-ring" aria-hidden="true"></div>
-    <div class="boot-title">WORLDVIEW</div>
-    <div id="boot-status" class="boot-status">INITIALISING RENDERER</div>
-    <div class="boot-bar"><div id="boot-bar"></div></div>
+  <div id="boot" class="boot" role="status" aria-live="polite">
+    <div class="boot-orb" aria-hidden="true"></div>
+    <div class="boot-title">WorldView</div>
+    <div class="boot-bar" aria-hidden="true"><div id="boot-bar"></div></div>
+    <div id="boot-status" class="boot-status">Starting renderer…</div>
   </div>
 
   <script type="module" src="/src/main.js"></script>
