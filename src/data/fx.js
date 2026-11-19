@@ -6,7 +6,8 @@
 import { FEED_URL } from './feed.js';
 import { readCache, writeCache } from './cache.js';
 
-const BASE = FEED_URL ? `${FEED_URL}/fx` : 'https://api.frankfurter.dev/v1';
+const DIRECT = 'https://api.frankfurter.dev/v1';
+const BASE = FEED_URL ? `${FEED_URL}/fx` : DIRECT;
 export const FX_FIRST_YEAR = 1999;
 
 // Euro adoption year and the currency used before it.
@@ -96,9 +97,20 @@ export function quote(table, iso3, year = null) {
 async function getJson(url, maxAgeMs) {
   const cached = readCache(`fx:${url}`, maxAgeMs);
   if (cached) return cached;
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`FX feed returned ${response.status}`);
-  const data = await response.json();
+  let data;
+  try {
+    data = await fetchJson(url);
+  } catch (error) {
+    // Feed down (or not running in dev): Frankfurter allows browser requests, so go direct.
+    if (!url.startsWith(BASE) || BASE === DIRECT) throw error;
+    data = await fetchJson(DIRECT + url.slice(BASE.length));
+  }
   writeCache(`fx:${url}`, data);
   return data;
+}
+
+async function fetchJson(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`FX source returned ${response.status}`);
+  return response.json();
 }

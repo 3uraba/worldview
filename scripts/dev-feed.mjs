@@ -1,7 +1,7 @@
 /**
  * Runs the market feed Worker locally under Node, no Wrangler needed.
  *
- *   ALPHAVANTAGE_KEY=yourkey npm run feed      → http://localhost:8787
+ *   npm run feed      → http://localhost:8787/api  (npm run dev proxies /api here)
  *
  * Reads ALPHAVANTAGE_KEY from the environment or from .env. Cache is in memory.
  */
@@ -41,5 +41,5 @@ createServer(async (req, res) => {
   res.end(Buffer.from(await response.arrayBuffer()));
   console.log(`[feed] ${req.method} ${req.url} → ${response.status}`);
 }).listen(PORT, () => {
-  console.log(`[feed] http://localhost:${PORT}  (commodities ${env.ALPHAVANTAGE_KEY ? 'on' : 'off: set ALPHAVANTAGE_KEY'})`);
+  console.log(`[feed] http://localhost:${PORT}/api  (commodities ${env.ALPHAVANTAGE_KEY ? 'on' : 'off: set ALPHAVANTAGE_KEY in .env'})`);
 });
