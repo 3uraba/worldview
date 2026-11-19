@@ -1,0 +1,37 @@
+// One Worker serves the site and the market feed: https://worldview.<account>.workers.dev
+//   /api/*     → worker/src/index.js (Alpha Vantage + ECB rates, cached)
+//   everything else → the built site in dist/
+//
+// Deploy:   npm run deploy
+// Secret:   npx wrangler secret put ALPHAVANTAGE_KEY   (once; never commit the key)
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "worldview",
+  "main": "worker/src/index.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Refresh stale commodity series every 6 hours (Alpha Vantage free tier: 25 requests/day).
+  "triggers": { "crons": ["17 */6 * * *"] },
+  "vars": {
+    // The site calls /api on its own origin, so cross-origin access isn't needed.
+    // Add other sites here (comma-separated) only if they should use the feed.
+    "ALLOWED_ORIGINS": "https://worldview.yasintahirali.workers.dev,http://localhost:5173"
+  },
+  // Branch previews (Workers Builds runs `wrangler preview` for non-production branches).
+  // The site calls /api on its own preview URL, so no cross-origin access is needed there either.
+  // Previews don't get cron triggers and have their own secrets:
+  //   npx wrangler preview secret put ALPHAVANTAGE_KEY   (optional; otherwise commodities show "Feed offline")
+  "previews": {
+    "vars": {
+      "ALLOWED_ORIGINS": "*"
+    }
+  }
+  // Optional: one global cache instead of per-datacentre. Create with
+  //   npx wrangler kv namespace create FEED_CACHE
+  // then add:  "kv_namespaces": [{ "binding": "FEED_CACHE", "id": "<id>" }]
+}
