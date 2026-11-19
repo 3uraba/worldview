@@ -12,7 +12,8 @@
  *
  * Secrets / vars:  ALPHAVANTAGE_KEY (secret, required for /commodities)
  *                  ALLOWED_ORIGINS  (comma-separated, optional; default "*")
- * Optional KV binding FEED_CACHE gives one global cache instead of per-datacentre caching.
+ * Storage: KV binding FEED_CACHE (required on workers.dev, where the Cache API doesn't
+ * persist), with an in-memory layer in front so a warm isolate skips KV reads.
  */
 
 export const COMMODITIES = [
@@ -60,7 +61,7 @@ export default {
         return await fx(url, env, cors);
       }
       if (url.pathname === '/health') {
-        return json({ ok: true, commodities: Boolean(env.ALPHAVANTAGE_KEY) }, 200, cors);
+        return json(await health(env), 200, { ...cors, 'Cache-Control': 'no-store' });
       }
       return json({ error: 'Not found' }, 404, cors);
     } catch (error) {
@@ -73,6 +74,33 @@ export default {
     if (env.ALPHAVANTAGE_KEY) ctx.waitUntil(commodities(env, ctx, { refreshAll: true }));
   },
 };
+
+// ── Health ───────────────────────────────────────────────────────────────
+
+/** Per-series cache state, so a failing upstream is visible without reading logs. */
+async function health(env) {
+  const store = createStore(env);
+  const series = {};
+  for (const { id, daily } of COMMODITIES) {
+    for (const interval of daily ? ['monthly', 'daily'] : ['monthly']) {
+      const entry = await store.get(avKey({ id, interval }));
+      series[`${id}:${interval}`] = !entry
+        ? 'never fetched'
+        : entry.failed
+          ? `failed ${ago(entry.fetchedAt)}: ${redact(entry.error)}`
+          : `ok, fetched ${ago(entry.fetchedAt)}`;
+    }
+  }
+  return {
+    ok: true,
+    commodities: Boolean(env.ALPHAVANTAGE_KEY),
+    cache: env.FEED_CACHE ? 'kv' : 'cache-api',
+    series,
+  };
+}
+
+const ago = (t) => `${Math.round((Date.now() - t) / 60000)} min ago`;
+const redact = (text = '') => String(text).replace(/apikey=[^&\s]+/gi, 'apikey=…').slice(0, 200);
 
 // ── Commodities ──────────────────────────────────────────────────────────
 
@@ -93,14 +121,25 @@ async function commodities(env, ctx, { refreshAll = false } = {}) {
   }
 
   const refresh = async () => {
+    let quotaHit = false;
     for (const [i, job] of stale.entries()) {
-      if (i > 0) await sleep(AV_SPACING_MS);
       let fresh;
-      try {
-        fresh = await fetchAlphaVantage(job, env.ALPHAVANTAGE_KEY);
-      } catch (error) {
+      let error = null;
+      if (quotaHit) {
+        error = new Error('Skipped: Alpha Vantage quota reached earlier in this refresh');
+      } else {
+        if (i > 0) await sleep(AV_SPACING_MS);
+        try {
+          fresh = await fetchAlphaVantage(job, env.ALPHAVANTAGE_KEY);
+        } catch (e) {
+          error = e;
+          // Every later call would fail the same way and still count against the quota.
+          quotaHit = isQuotaError(e.message);
+        }
+      }
+      if (error) {
         const previous = entries.get(avKey(job));
-        // Quota hit or upstream down: keep serving the last good copy.
+        // Keep serving the last good copy.
         if (previous && !previous.failed) continue;
         // Never loaded: remember the failure so we back off instead of retrying per request.
         fresh = { fetchedAt: Date.now(), failed: true, error: error.message };
@@ -110,10 +149,21 @@ async function commodities(env, ctx, { refreshAll = false } = {}) {
     }
   };
 
+  // One refresh at a time per isolate, so simultaneous first visits don't each spend quota.
+  const run = () => {
+    inflight ??= refresh().finally(() => { inflight = null; });
+    return inflight;
+  };
+
   // Wait only for series we have never fetched; refresh merely-stale ones in the background.
   const missing = stale.some((job) => !entries.get(avKey(job)));
-  if (missing || refreshAll) await refresh();
-  else if (stale.length) ctx.waitUntil(refresh());
+  if (missing || refreshAll) {
+    await run();
+    // The refresh may have been started by another request; read back what it stored.
+    for (const job of jobs) entries.set(avKey(job), await store.get(avKey(job)));
+  } else if (stale.length) {
+    ctx.waitUntil(run());
+  }
 
   const items = COMMODITIES.map(({ id }) => {
     const usable = (entry) => (entry && !entry.failed ? entry : null);
@@ -131,6 +181,12 @@ async function commodities(env, ctx, { refreshAll = false } = {}) {
   }).filter(Boolean);
 
   return { source: 'Alpha Vantage', items };
+}
+
+let inflight = null;
+
+export function isQuotaError(message = '') {
+  return /rate limit|requests per day/i.test(message);
 }
 
 export async function fetchAlphaVantage({ id, interval }, key) {
@@ -184,14 +240,35 @@ async function fx(url, env, cors) {
 
 // ── Storage: KV when bound, otherwise the datacentre's Cache API ──────────
 
+// Lives as long as the isolate; saves KV reads on warm requests.
+const memory = new Map();
+
 export function createStore(env) {
-  if (env.FEED_CACHE) {
-    return {
-      get: (key) => env.FEED_CACHE.get(key, 'json'),
-      put: (key, value) => env.FEED_CACHE.put(key, JSON.stringify(value)),
-    };
-  }
   if (env.__memoryStore) return env.__memoryStore; // local runner / tests
+  const backing = env.FEED_CACHE ? kvStore(env.FEED_CACHE) : cacheApiStore();
+  return {
+    async get(key) {
+      if (memory.has(key)) return memory.get(key);
+      const value = await backing.get(key);
+      if (value) memory.set(key, value);
+      return value;
+    },
+    async put(key, value) {
+      memory.set(key, value);
+      await backing.put(key, value);
+    },
+  };
+}
+
+function kvStore(kv) {
+  return {
+    get: (key) => kv.get(key, 'json'),
+    put: (key, value) => kv.put(key, JSON.stringify(value)),
+  };
+}
+
+/** Works on custom domains only: on workers.dev, Cache API writes don't persist. */
+function cacheApiStore() {
   const cache = caches.default;
   const toRequest = (key) => new Request(`https://worldview-feed.internal/${encodeURIComponent(key)}`);
   return {

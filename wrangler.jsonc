@@ -29,9 +29,11 @@
   "previews": {
     "vars": {
       "ALLOWED_ORIGINS": "*"
-    }
+    },
+    // Previews get their own cache so they never spend production's cached data.
+    "kv_namespaces": [{ "binding": "FEED_CACHE" }]
   }
-  // Optional: one global cache instead of per-datacentre. Create with
-  //   npx wrangler kv namespace create FEED_CACHE
-  // then add:  "kv_namespaces": [{ "binding": "FEED_CACHE", "id": "<id>" }]
+  // Persistent cache for upstream responses. Required on workers.dev, where the Cache API
+  // doesn't persist. No id: Wrangler creates the namespace on first deploy.
+  ,"kv_namespaces": [{ "binding": "FEED_CACHE" }]
 }
