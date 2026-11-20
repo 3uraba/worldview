@@ -5,7 +5,7 @@ import * as Cesium from 'cesium';
 import './styles.css';
 import { createGlobe, CameraDirector, pickLonLat } from './globe.js';
 import { PostProcessing } from './effects/post-processing.js';
-import { PhotorealTiles } from './layers/photoreal-tiles.js';
+import { PhotorealTiles, SHOW_BELOW_METRES } from './layers/photoreal-tiles.js';
 import { CountriesLayer } from './layers/countries.js';
 import { CitiesLayer } from './layers/cities.js';
 import { UserMarker } from './layers/user-marker.js';
@@ -30,6 +30,7 @@ const IDLE_SPIN_AFTER_MS = 45_000;
 const STALE_AFTER_YEARS = 2;
 const SHORT_FLIGHT_METRES = 60_000;
 const PLACE_CITY_RADIUS_KM = 40;
+const ZOOM_HINT_BELOW_METRES = 30_000;
 const FX_POLL_MS = 15 * 60 * 1000;
 const COMMODITY_POLL_MS = 10 * 60 * 1000;
 
@@ -643,9 +644,14 @@ async function init() {
   const placeLabel = $('place-label');
   const updatePlace = () => {
     if (!tiles.visible) {
-      placeLabel.hidden = true;
+      // Just above the tiles (e.g. after flying in to a city), say that zooming in loads them.
+      const near = tiles.available && director.altitude < ZOOM_HINT_BELOW_METRES && !director.flying;
+      placeLabel.classList.toggle('is-hint', near);
+      placeLabel.hidden = !near;
+      if (near) placeLabel.textContent = `Zoom in below ${SHOW_BELOW_METRES / 1000} km to load the 3D city`;
       return;
     }
+    placeLabel.classList.remove('is-hint');
     const centre = new Cesium.Cartesian2(viewer.canvas.clientWidth / 2, viewer.canvas.clientHeight / 2);
     const point = pickLonLat(viewer, centre);
     const city = point && nearestCity(point, PLACE_CITY_RADIUS_KM);

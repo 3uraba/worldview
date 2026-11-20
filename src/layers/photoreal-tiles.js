@@ -4,9 +4,10 @@
 import * as Cesium from 'cesium';
 
 const GOOGLE_TILES_ASSET_ID = 2275207;
-const PRELOAD_BELOW_METRES = 30_000;
-// City fly-ins stop at 10 km, so the tiles show from just above that.
-const SHOW_BELOW_METRES = 12_000;
+// Tiles stream only close to the ground: city fly-ins stop at 10 km on the plain globe, and a
+// hint there invites zooming in. Preloading starts just above the threshold so they're ready.
+const PRELOAD_BELOW_METRES = 6_000;
+export const SHOW_BELOW_METRES = 4_000;
 
 export class PhotorealTiles {
   constructor(viewer) {
@@ -51,6 +52,11 @@ export class PhotorealTiles {
       console.warn('[WorldView] Photorealistic tiles unavailable:', error);
       return null;
     }
+  }
+
+  /** True when zooming in would bring up the 3D city: tiles exist and the quality level allows them. */
+  get available() {
+    return Boolean(this.tileset) && this.enabled && !this.suspended;
   }
 
   get visible() {

@@ -502,3 +502,4 @@ i.slot-b { background: var(--slot-b); }
 }
 .place-label[hidden] { display: none; }
 .quality-toast { top: calc(var(--gutter) + 40px); } /* sits under the place label */
+.place-label.is-hint { color: var(--ink-2); font-size: 11px; background: rgba(3, 6, 11, 0.45); }
