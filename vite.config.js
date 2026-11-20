@@ -19,8 +19,18 @@ export default defineConfig({
     }),
   ],
   build: {
-    // Cesium alone is ~4 MB minified; splitting it out doesn't reduce what the globe needs to start.
+    // Cesium alone is ~3.8 MB minified and can't be split further: its scene code reaches
+    // almost everything (lazy-loading the 3D Tiles path saved nothing).
     chunkSizeWarningLimit: 5000,
+    rolldownOptions: {
+      output: {
+        // Libraries in their own long-cached file, so a deploy that only changes app code
+        // costs returning visitors ~60 KB instead of the whole 3.9 MB bundle.
+        codeSplitting: {
+          groups: [{ name: 'vendor', test: /node_modules/ }],
+        },
+      },
+    },
   },
   server: {
     port: 5173,

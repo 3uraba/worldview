@@ -2,7 +2,7 @@
  * Cesium viewer setup, scene styling and camera helpers.
  */
 import * as Cesium from 'cesium';
-import 'cesium/Build/Cesium/Widgets/widgets.css';
+import 'cesium/Build/Cesium/Widgets/CesiumWidget/CesiumWidget.css';
 import { RenderLoop } from './render-loop.js';
 
 export const HOME_VIEW = { lon: 15, lat: 20, height: 22_000_000 };
@@ -35,20 +35,10 @@ export function createGlobe(containerId) {
   if (token) Cesium.Ion.defaultAccessToken = token;
   const basemap = createBasemap(Boolean(token));
 
-  const viewer = new Cesium.Viewer(containerId, {
+  // CesiumWidget rather than Viewer: the same scene, camera and entities without Viewer's UI
+  // widgets (and knockout), none of which the app shows. Saves ~200 KB of JavaScript.
+  const viewer = new Cesium.CesiumWidget(containerId, {
     baseLayer: basemap,
-    animation: false,
-    timeline: false,
-    fullscreenButton: false,
-    vrButton: false,
-    geocoder: false,
-    homeButton: false,
-    infoBox: false,
-    sceneModePicker: false,
-    selectionIndicator: false,
-    navigationHelpButton: false,
-    baseLayerPicker: false,
-    projectionPicker: false,
     shouldAnimate: true,
     useBrowserRecommendedResolution: true,
     skyBox: false,
