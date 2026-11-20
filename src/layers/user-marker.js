@@ -5,9 +5,9 @@ import * as Cesium from 'cesium';
 import { formatLatLon } from '../ui/format.js';
 
 const COLOR = Cesium.Color.fromCssColorString('#ffcf7a');
-// Hovered: white and a touch larger, so it's clear a click will fly there.
-const HOVER_COLOR = Cesium.Color.WHITE;
-const HIT_RADIUS_PX = 14;
+// Hovered: the app's blue, so it's clear a click will fly there. Only the dot is clickable.
+const HOVER_COLOR = Cesium.Color.fromCssColorString('#5fd4ff');
+const HIT_RADIUS_PX = 9;
 
 export class UserMarker {
   constructor(viewer) {
@@ -66,7 +66,7 @@ export class UserMarker {
     });
   }
 
-  /** @returns true if a screen position is on the marker's dot or its coordinate label */
+  /** @returns true if a screen position is on the marker's dot (not its coordinate label) */
   hitTest(screenPosition) {
     if (!this.entity?.show) return false;
     const position = this.entity.position.getValue(Cesium.JulianDate.now()) ?? this.placement.cartesian;
@@ -74,9 +74,7 @@ export class UserMarker {
     if (!screen) return false;
     const dx = screenPosition.x - screen.x;
     const dy = screenPosition.y - screen.y;
-    const onDot = Math.hypot(dx, dy) <= HIT_RADIUS_PX;
-    const onLabel = Math.abs(dx) <= 80 && dy >= -28 && dy <= -6; // label sits 12 px above, centred
-    return onDot || onLabel;
+    return Math.hypot(dx, dy) <= HIT_RADIUS_PX;
   }
 
   setHovered(hovered) {
@@ -84,7 +82,6 @@ export class UserMarker {
     this.hovered = hovered;
     const color = hovered ? HOVER_COLOR : COLOR;
     this.entity.point.color = color;
-    this.entity.point.pixelSize = hovered ? 10 : 7;
     this.entity.label.fillColor = color;
     this.viewer.scene.requestRender();
   }
