@@ -182,18 +182,40 @@ async function init() {
     const next = [null, ...allowedSpans()][([null, ...allowedSpans()].indexOf(state.span) + 1) % (allowedSpans().length + 1)];
     viewButton.title = `${state.span ? `Change over ${state.span} years` : 'Showing levels'} · click for ${next ? `${next}-year change` : 'levels'} (D)`;
     viewButton.setAttribute('aria-label', viewButton.title);
+    renderMoreDot();
   };
-  renderViewToggle();
   // Tabs and the two chips share one row.
   const metricRow = document.createElement('div');
   metricRow.className = 'metric-row';
   $('metric-tabs').before(metricRow);
-  metricRow.append($('metric-tabs'), viewButton, realToggle);
+  // Range and Real/Nominal start tucked behind a "…" button; a dot on it shows when either is on.
+  const moreButton = document.createElement('button');
+  moreButton.type = 'button';
+  moreButton.className = 'metric-chip metric-more';
+  moreButton.textContent = '…';
+  moreButton.setAttribute('aria-label', 'More options: range and real prices');
+  moreButton.setAttribute('aria-expanded', 'false');
+  const moreGroup = document.createElement('span');
+  moreGroup.className = 'metric-options';
+  moreGroup.hidden = true;
+  moreGroup.append(viewButton, realToggle);
+  const setMoreOpen = (open) => {
+    moreGroup.hidden = !open;
+    moreButton.setAttribute('aria-expanded', String(open));
+  };
+  moreButton.addEventListener('click', () => setMoreOpen(moreGroup.hidden));
+  document.addEventListener('pointerdown', (event) => {
+    if (!moreGroup.hidden && !metricRow.contains(event.target)) setMoreOpen(false);
+  });
+  const renderMoreDot = () => moreButton.classList.toggle('has-active', Boolean(state.span) || (state.realPrices && Boolean(state.metric.real)));
+  metricRow.append($('metric-tabs'), moreButton, moreGroup);
+  renderViewToggle();
   const renderRealToggle = () => {
     realToggle.hidden = !state.metric.real;
     realToggle.textContent = state.realPrices ? 'Real' : 'Nominal';
     realToggle.setAttribute('aria-pressed', String(state.realPrices));
     realToggle.setAttribute('aria-label', state.realPrices ? 'Real prices (constant 2015 US$) on' : 'Real prices off: current US$');
+    renderMoreDot();
   };
   realToggle.addEventListener('click', () => {
     state.realPrices = !state.realPrices;
