@@ -74,6 +74,7 @@ export class PhotorealTiles {
   #setVisible(visible) {
     if (this.tileset.show === visible) return;
     this.tileset.show = visible;
+    this.viewer.scene.requestRender();
     for (const listener of this.listeners) listener(visible);
   }
 }
