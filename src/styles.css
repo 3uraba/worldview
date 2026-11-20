@@ -503,3 +503,113 @@ i.slot-b { background: var(--slot-b); }
 .place-label[hidden] { display: none; }
 .quality-toast { top: calc(var(--gutter) + 40px); } /* sits under the place label */
 .place-label.is-hint { color: var(--ink-2); font-size: 11px; background: rgba(3, 6, 11, 0.45); }
+
+/* ── Compact timeline: a thin track at rest, the full bar on hover/focus/touch (compact-ui-brief) */
+.timeline { position: relative; transition: opacity 0.7s ease-out, visibility 0.7s, padding 0.2s ease-out, background-color 0.2s ease-out, border-color 0.2s ease-out, box-shadow 0.2s ease-out; }
+.timeline::before { content: ''; position: absolute; inset: -24px 0 0; } /* 24 px of extra touch room above */
+.timeline .tl-track { transition: height 0.2s ease-out; }
+.timeline .tl-ticks, .timeline .tl-play, .timeline .tl-live { transition: opacity 0.2s ease-out, width 0.2s ease-out, height 0.2s ease-out; }
+.timeline:not(.is-open) {
+  padding: 0 4px; background: transparent; border-color: transparent; box-shadow: none;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.timeline:not(.is-open) .tl-track { height: 18px; }
+.timeline:not(.is-open) .tl-range { inset: 0; }
+.timeline:not(.is-open) .tl-range::-webkit-slider-runnable-track { height: 6px; }
+.timeline:not(.is-open) .tl-range::-moz-range-track,
+.timeline:not(.is-open) .tl-range::-moz-range-progress { height: 6px; }
+.timeline:not(.is-open) .tl-range::-webkit-slider-thumb { width: 10px; height: 10px; margin-top: -2px; }
+.timeline:not(.is-open) .tl-range::-moz-range-thumb { width: 10px; height: 10px; }
+.timeline:not(.is-open) .tl-ticks { opacity: 0; }
+.timeline:not(.is-open) .tl-play { width: 28px; height: 28px; background: transparent; border-color: transparent; box-shadow: none; }
+.timeline:not(.is-open) .tl-live { padding: 4px 6px; font-size: 11px; }
+.tl-bubble {
+  position: absolute; bottom: calc(100% + 2px); left: calc(5px + (100% - 10px) * var(--t, 1));
+  transform: translateX(-50%); padding: 2px 7px; border-radius: 999px;
+  background: rgba(3, 6, 11, 0.7); font: 500 10.5px/1.4 var(--mono); color: var(--ink);
+  pointer-events: none; opacity: 0; transition: opacity 0.2s ease-out; white-space: nowrap;
+}
+.timeline:not(.is-open) .tl-bubble { opacity: 1; }
+
+/* ── Metric row: tabs plus the Δ and $ real chips (compact-ui-brief) */
+.metric-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; }
+.metric-chip {
+  min-width: 32px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer;
+  background: rgba(10, 14, 20, 0.55); font: 500 12px/1.2 var(--sans); color: rgba(235, 245, 255, 0.7); white-space: nowrap;
+}
+.metric-chip:hover { color: #fff; }
+.metric-chip[aria-pressed="true"] { color: #fff; border-color: rgba(95, 212, 255, 0.6); background: rgba(95, 212, 255, 0.14); }
+.metric-chip[hidden] { display: none; }
+.metric-chip:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.5); outline-offset: 2px; }
+
+/* ── Collapsible card sections */
+.card-fold { border-top: 1px solid var(--line); }
+.card-fold > summary {
+  display: flex; align-items: center; gap: 8px; padding: 9px 0; cursor: pointer; list-style: none;
+  font: 500 11px/1.2 var(--mono); letter-spacing: 0.06em; color: var(--ink-3); text-transform: uppercase;
+}
+.card-fold > summary::-webkit-details-marker { display: none; }
+.card-fold > summary::before { content: '▸'; transition: transform 0.15s ease-out; }
+.card-fold[open] > summary::before { transform: rotate(90deg); }
+.card-fold > summary:hover { color: var(--ink-2); }
+.card-fold .card-metrics { margin-bottom: 8px; }
+
+/* ── Peek chip: first step before the full card (compact-ui-brief) */
+.peek {
+  position: fixed; left: 0; top: 0; z-index: 5; width: 240px; transform: translate(var(--x, 0), var(--y, 0));
+  display: grid; gap: 3px; padding: 10px 12px; cursor: pointer;
+  background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 12px;
+  backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-highlight), var(--glass-shadow);
+  animation: peek-in 0.15s ease-out;
+}
+.peek[hidden] { display: none; }
+.peek b { font: 600 14px/1.2 var(--sans); color: var(--ink); }
+.peek span { font-size: 12px; color: var(--ink-2); }
+.peek em { font-style: normal; color: var(--ink-3); }
+.peek small { font-size: 12px; color: var(--ink-2); } /* two type sizes: 14 and 12 */
+.peek:hover small, .peek:focus-visible small { color: var(--accent); }
+.peek:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.5); outline-offset: 2px; }
+@keyframes peek-in { from { opacity: 0; } }
+/* Phones: the peek docks at the bottom as a sheet (no scrim), full width up to 640 px. */
+@media (max-width: 640px) {
+  .peek {
+    left: 50%; top: auto; bottom: 0; width: min(640px, 100%); transform: translateX(-50%);
+    padding: 22px 16px 16px; border-radius: 16px 16px 0 0;
+  }
+  .peek::before {
+    content: ''; position: absolute; top: 9px; left: 50%; width: 32px; height: 4px; margin-left: -16px;
+    border-radius: 2px; background: var(--line-strong);
+  }
+}
+
+/* ── Panels fade while the globe is dragged (back over 0.7 s), and focus mode (.) */
+.hud-brand, .hud-telemetry, .hud-hint, .metric-row, .card, .epoch { transition: opacity 0.7s ease-out, visibility 0.7s; }
+body.is-moving :is(.hud-brand, .hud-telemetry, .hud-hint, .metric-row, .timeline, .card) {
+  opacity: 0.2; transition: opacity 0.15s ease-out;
+}
+body.is-focus :is(.hud-brand, .hud-telemetry, .hud-hint, .metric-row, .timeline, .card, .epoch, .movers, .place-label) {
+  opacity: 0; visibility: hidden;
+}
+
+/* "…" holds Range and Real/Nominal; a dot shows when either is on */
+.metric-options { display: inline-flex; gap: 6px; animation: peek-in 0.15s ease-out; }
+.metric-options[hidden] { display: none; }
+.metric-more { position: relative; padding: 6px 9px; letter-spacing: 0.08em; }
+.metric-more[aria-expanded="true"] { color: #fff; background: rgba(255, 255, 255, 0.14); }
+.metric-more.has-active::after {
+  content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 6px var(--accent);
+}
+
+/* The "…" pill: dots and (when open) Range and Real/Nominal inside one outline */
+.more-pill {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+  border: 1px solid var(--line); border-radius: 999px; background: rgba(10, 14, 20, 0.55);
+}
+.more-pill .metric-chip { border-color: transparent; background: none; }
+.more-pill .metric-chip[aria-pressed="true"] { background: rgba(95, 212, 255, 0.16); border-color: transparent; }
+.more-pill .metric-options { gap: 2px; }
+.metric-more { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; min-width: 0; }
+.metric-more svg { width: 16px; height: 16px; fill: currentColor; }
+.metric-more.has-active::after { top: 4px; right: 4px; }
