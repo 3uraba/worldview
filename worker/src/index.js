@@ -87,7 +87,7 @@ async function health(env) {
       series[`${id}:${interval}`] = !entry
         ? 'never fetched'
         : entry.failed
-          ? `failed ${ago(entry.fetchedAt)}: ${redact(entry.error)}`
+          ? `failed ${ago(entry.fetchedAt)}: ${reason(entry.error)}`
           : `ok, fetched ${ago(entry.fetchedAt)}`;
     }
   }
@@ -100,7 +100,21 @@ async function health(env) {
 }
 
 const ago = (t) => `${Math.round((Date.now() - t) / 60000)} min ago`;
-const redact = (text = '') => String(text).replace(/apikey=[^&\s]+/gi, 'apikey=…').slice(0, 200);
+// Never echo upstream text publicly: Alpha Vantage repeats the API key in its own error messages.
+const reason = (text = '') =>
+  isQuotaError(text) ? 'daily quota reached'
+    : /^Skipped/.test(text) ? 'skipped, quota reached earlier in this refresh'
+    : /api ?key|apikey/i.test(text) ? 'API key rejected'
+    : 'upstream error';
+
+/** Strip the key from anything we store, whatever form it appears in. */
+export function scrub(text = '', key = '') {
+  let out = String(text)
+    .replace(/apikey=[^&\s]+/gi, 'apikey=…')
+    .replace(/(api key (?:as|is)?\s*)\S+/gi, '$1…');
+  if (key && key.length >= 8) out = out.split(key).join('…');
+  return out.slice(0, 300);
+}
 
 // ── Commodities ──────────────────────────────────────────────────────────
 
@@ -142,7 +156,7 @@ async function commodities(env, ctx, { refreshAll = false } = {}) {
         // Keep serving the last good copy.
         if (previous && !previous.failed) continue;
         // Never loaded: remember the failure so we back off instead of retrying per request.
-        fresh = { fetchedAt: Date.now(), failed: true, error: error.message };
+        fresh = { fetchedAt: Date.now(), failed: true, error: scrub(error.message, env.ALPHAVANTAGE_KEY) };
       }
       entries.set(avKey(job), fresh);
       await store.put(avKey(job), fresh);
