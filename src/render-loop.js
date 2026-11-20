@@ -18,6 +18,7 @@ export class RenderLoop {
     scene.maximumRenderTimeChange = Infinity; // the clock alone never forces a frame
     this.ticks = new Set();
     this.lastAmbient = 0;
+    this.continuous = false;
     this.ambientDue = false;
 
     const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -29,12 +30,19 @@ export class RenderLoop {
 
     scene.preUpdate.addEventListener(() => {
       const now = performance.now();
-      this.ambientDue = now - this.lastAmbient >= 1000 / AMBIENT_FPS - 2;
+      this.ambientDue = this.continuous || now - this.lastAmbient >= 1000 / AMBIENT_FPS - 2;
       if (this.ambientDue) this.lastAmbient = now;
       let changed = false;
       for (const tick of this.ticks) changed = tick(now, this) || changed;
       if (changed) scene.requestRender();
     });
+  }
+
+  /** Ultra quality: draw every frame and run ambient motion at full rate, as before render-on-demand. */
+  setContinuous(continuous) {
+    this.continuous = continuous;
+    this.scene.requestRenderMode = !continuous;
+    this.scene.requestRender();
   }
 
   request() {

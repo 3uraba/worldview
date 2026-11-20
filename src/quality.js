@@ -4,10 +4,12 @@
  * own: with vsync, frame intervals can't show spare headroom (a fast GPU and a just-fast-
  * enough GPU both read 16.7 ms on a 60 Hz screen), so stepping up would oscillate.
  */
-export const LEVELS = ['low', 'medium', 'high'];
+export const LEVELS = ['low', 'medium', 'high', 'ultra'];
 
 export const SETTINGS = {
-  // What shipped before quality levels existed.
+  // The original experience: every frame drawn at full rate, grain and halos always moving.
+  ultra: { continuous: true, msaa: 4, fxaa: false, bloom: true, resolutionScale: 1, fog: true, groundAtmosphere: true, tileCacheSize: 100, photoreal: true },
+  // The original look, drawn only when something changes; ambient motion at 30 fps.
   high: { msaa: 4, fxaa: false, bloom: true, resolutionScale: 1, fog: true, groundAtmosphere: true, tileCacheSize: 100, photoreal: true },
   // Same sharpness; FXAA instead of 4× MSAA and no full-screen bloom blur, the two costliest passes.
   medium: { msaa: 1, fxaa: true, bloom: false, resolutionScale: 1, fog: true, groundAtmosphere: true, tileCacheSize: 100, photoreal: true },
@@ -28,6 +30,7 @@ export function detectLevel({ memoryGb, cores, saveData, coarsePointer, renderer
   if ((memoryGb && memoryGb <= 4) || (cores && cores <= 4)) return { level: 'medium', reason: 'modest memory or cores' };
   if (saveData) return { level: 'medium', reason: 'data saver' };
   if (coarsePointer && (!cores || cores <= 6)) return { level: 'medium', reason: 'mobile device' };
+  if (!coarsePointer && cores >= 8 && (!memoryGb || memoryGb >= 8)) return { level: 'ultra', reason: 'powerful desktop' };
   return { level: 'high', reason: 'capable device' };
 }
 
@@ -65,7 +68,7 @@ export class FrameGovernor {
 }
 
 const STORAGE_KEY = 'worldview:quality';
-const CHOICES = ['auto', 'high', 'medium', 'low'];
+const CHOICES = ['auto', 'ultra', 'high', 'medium', 'low'];
 
 /**
  * Applies a level to the viewer and runs the governor in 'auto'.
@@ -101,7 +104,7 @@ export class QualityController {
     this.#apply(this.level, this.reason);
   }
 
-  /** Cycle auto → high → medium → low and remember the choice. */
+  /** Cycle auto → ultra → high → medium → low and remember the choice. */
   cycle() {
     this.choice = CHOICES[(CHOICES.indexOf(this.choice) + 1) % CHOICES.length];
     writeChoice(this.choice);
@@ -116,6 +119,7 @@ export class QualityController {
   #apply(level, reason) {
     const s = SETTINGS[level];
     const { scene } = this.viewer;
+    this.viewer.renderLoop.setContinuous(Boolean(s.continuous));
     scene.msaaSamples = scene.msaaSupported ? s.msaa : 1;
     scene.postProcessStages.fxaa.enabled = s.fxaa;
     scene.postProcessStages.bloom.enabled = s.bloom;
