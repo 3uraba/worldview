@@ -545,8 +545,24 @@ async function init() {
   handler.setInputAction(onMove, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
   handler.setInputAction(onMove, Cesium.ScreenSpaceEventType.MOUSE_MOVE, Cesium.KeyboardEventModifier.SHIFT);
 
+  /** M, or a click on the marker: fly back to it from where it was placed. */
+  function flyToMarker() {
+    if (!marker.placed) return;
+    const { lon, lat, cameraAltitude, onTiles } = marker.placement;
+    director.focus(lon, lat, Math.min(cameraAltitude, 1_500_000), { pitchDegrees: onTiles ? -45 : -89.9 });
+  }
+
   function handleHover(position) {
     lastPointer = position;
+    // The marker sits on top of everything: hovering it highlights it and nothing else.
+    const onMarker = marker.hitTest(position);
+    marker.setHovered(onMarker);
+    if (onMarker) {
+      hoverLabel.hidden = true;
+      countries.setHovered(null);
+      viewer.canvas.style.cursor = 'pointer';
+      return;
+    }
     if (tiles.visible) {
       // Down on the tiles the place label at the top names the view; no hover labels.
       hoverLabel.hidden = true;
@@ -595,6 +611,10 @@ async function init() {
 
   const onClick = (compare) => (click) => {
     idleSince = performance.now();
+    if (marker.hitTest(click.position)) {
+      flyToMarker();
+      return;
+    }
     const city = cityLayer.pick(click.position);
     if (city) {
       if (city.market) openHub(city);
@@ -634,6 +654,7 @@ async function init() {
     lastPointer = null;
     hoverLabel.hidden = true;
     countries.setHovered(null);
+    marker.setHovered(false);
     hud.setCursor(null);
     viewer.canvas.style.cursor = '';
   };
@@ -648,7 +669,7 @@ async function init() {
       const near = tiles.available && director.altitude < ZOOM_HINT_BELOW_METRES && !director.flying;
       placeLabel.classList.toggle('is-hint', near);
       placeLabel.hidden = !near;
-      if (near) placeLabel.textContent = `Zoom in below ${SHOW_BELOW_METRES / 1000} km to load the 3D city`;
+      if (near) placeLabel.textContent = `Zoom in below ${SHOW_BELOW_METRES / 1000} km to load the city`;
       return;
     }
     placeLabel.classList.remove('is-hint');
@@ -748,10 +769,7 @@ async function init() {
         director.home();
         break;
       case 'm':
-        if (marker.placed) {
-          const { lon, lat, cameraAltitude, onTiles } = marker.placement;
-          director.focus(lon, lat, Math.min(cameraAltitude, 1_500_000), { pitchDegrees: onTiles ? -45 : -89.9 });
-        }
+        flyToMarker();
         break;
       case 'x':
         effects.toggle();
