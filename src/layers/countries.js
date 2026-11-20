@@ -87,8 +87,8 @@ export class CountriesLayer {
     for (const country of this.countries.values()) country.frameBox = frameBoxOf(country);
 
     this.viewer.scene.postRender.addEventListener(() => this.#updateAltitudeFade());
-    this.viewer.scene.preRender.addEventListener(() => this.#stepTween());
-    await waitForReady(this.viewer.scene, this.fill);
+    this.viewer.renderLoop.onTick(() => this.#stepTween());
+    await this.viewer.renderLoop.untilReady(this.fill);
     this.#applyColors();
     return this;
   }
@@ -107,7 +107,7 @@ export class CountriesLayer {
       const css = colorFor(iso3);
       to.set(iso3, css ? Cesium.Color.fromCssColorString(css) : null);
     }
-    if (!animate || this.colors.size === 0) {
+    if (!animate || this.colors.size === 0 || this.viewer.renderLoop.reducedMotion) {
       this.tween = null;
       this.colors = to;
       this.#applyColors();
@@ -116,8 +116,9 @@ export class CountriesLayer {
     this.tween = { start: performance.now(), from: new Map(this.colors), to };
   }
 
+  /** @returns true while a colour tween is running */
   #stepTween() {
-    if (!this.tween) return;
+    if (!this.tween) return false;
     const { start, from, to } = this.tween;
     const raw = Math.min(1, (performance.now() - start) / TWEEN_MS);
     const t = raw < 0.5 ? 2 * raw * raw : 1 - (-2 * raw + 2) ** 2 / 2; // ease in-out
@@ -128,6 +129,7 @@ export class CountriesLayer {
     }
     if (raw === 1) this.tween = null;
     this.#applyColors();
+    return true;
   }
 
   setHovered(iso3) {
@@ -145,6 +147,7 @@ export class CountriesLayer {
     const primitives = this.viewer.scene.groundPrimitives;
     if (this.selectionPrimitives[slot]) primitives.remove(this.selectionPrimitives[slot]);
     this.selectionPrimitives[slot] = null;
+    this.viewer.renderLoop.request();
 
     const country = iso3 && this.get(iso3);
     if (!country) return;
@@ -154,6 +157,7 @@ export class CountriesLayer {
       appearance: new Cesium.PolylineColorAppearance(),
       classificationType: Cesium.ClassificationType.TERRAIN,
     }));
+    this.viewer.renderLoop.untilReady(this.selectionPrimitives[slot]);
   }
 
   /** @returns country at a lon/lat, or null */
@@ -195,6 +199,7 @@ export class CountriesLayer {
       const attributes = this.fill.getGeometryInstanceAttributes(id);
       if (attributes) attributes.color = value;
     }
+    this.viewer.scene.requestRender();
   }
 }
 
@@ -206,17 +211,6 @@ function lineInstance(ring, color, width = 1) {
   return new Cesium.GeometryInstance({
     geometry: new Cesium.GroundPolylineGeometry({ positions: toPositions(ring), width }),
     attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) },
-  });
-}
-
-function waitForReady(scene, primitive) {
-  return new Promise((resolve) => {
-    const remove = scene.postRender.addEventListener(() => {
-      if (primitive.ready) {
-        remove();
-        resolve();
-      }
-    });
   });
 }
 

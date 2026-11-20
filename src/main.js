@@ -56,6 +56,7 @@ function boot(message, progress) {
 async function init() {
   boot('Starting renderer…', 0.15);
   const viewer = createGlobe('globe');
+  if (import.meta.env.DEV) window.__viewer = viewer; // for profiling in dev builds only
   const effects = new PostProcessing(viewer);
   const tiles = new PhotorealTiles(viewer);
   const director = new CameraDirector(viewer, {
@@ -431,7 +432,10 @@ async function init() {
       ? viewer.scene.pickPosition(click.position)
       : undefined;
     cartesian ??= pickLonLat(viewer, click.position)?.cartesian;
-    if (cartesian) marker.place(cartesian, { onTiles: tiles.visible });
+    if (cartesian) {
+      marker.place(cartesian, { onTiles: tiles.visible });
+      viewer.scene.requestRender();
+    }
   }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
 
   for (const type of ['WHEEL', 'LEFT_DOWN', 'RIGHT_DOWN', 'MIDDLE_DOWN', 'PINCH_START']) {
@@ -450,16 +454,18 @@ async function init() {
   window.addEventListener('blur', clearHover);
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearHover(); });
 
-  // Slow orbit when nobody is touching the globe.
-  let lastFrame = performance.now();
-  viewer.scene.preRender.addEventListener(() => {
-    const now = performance.now();
-    const dt = (now - lastFrame) / 1000;
-    lastFrame = now;
+  // Slow orbit when nobody is touching the globe. Decorative, so it steps at the ambient
+  // rate and stays off for reduced motion; the camera change itself triggers the redraw.
+  let lastSpin = performance.now();
+  viewer.renderLoop.onTick((now, loop) => {
+    if (!loop.ambientDue) return false;
+    const dt = Math.min(0.1, (now - lastSpin) / 1000);
+    lastSpin = now;
     const idle = now - idleSince > IDLE_SPIN_AFTER_MS;
-    if (idle && !director.flying && cardRoot.hidden && director.altitude > 8_000_000 && document.hasFocus()) {
+    if (idle && !loop.reducedMotion && !director.flying && cardRoot.hidden && director.altitude > 8_000_000 && document.hasFocus()) {
       viewer.camera.rotate(Cesium.Cartesian3.UNIT_Z, -0.02 * dt);
     }
+    return false;
   });
 
   // ── Keyboard
