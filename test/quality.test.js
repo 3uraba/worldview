@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { detectLevel, FrameGovernor, SLOW_FRAME_MS } from '../src/quality.js';
 
 test('detectLevel picks a starting level from device hints', () => {
-  assert.equal(detectLevel({ memoryGb: 8, cores: 8 }).level, 'high');
+  assert.equal(detectLevel({ memoryGb: 8, cores: 8 }).level, 'ultra');
+  assert.equal(detectLevel({ memoryGb: 8, cores: 6 }).level, 'high');
+  assert.equal(detectLevel({ memoryGb: 8, cores: 8, coarsePointer: true }).level, 'high');
   assert.equal(detectLevel({ memoryGb: 4, cores: 8 }).level, 'medium');
   assert.equal(detectLevel({ memoryGb: 2, cores: 8 }).level, 'low');
   assert.equal(detectLevel({ cores: 8, renderer: 'Google SwiftShader' }).level, 'low');
   assert.equal(detectLevel({ cores: 6, coarsePointer: true }).level, 'medium');
   assert.equal(detectLevel({ cores: 8, saveData: true }).level, 'medium');
-  assert.equal(detectLevel({}).level, 'high'); // no hints (e.g. Safari) → the shipped look
+  assert.equal(detectLevel({}).level, 'high'); // no hints at all → the original look, drawn on demand
 });
 
 test('FrameGovernor steps down only after two slow windows in a row', () => {
