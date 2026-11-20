@@ -290,23 +290,68 @@ i.slot-b { background: var(--slot-b); }
   transition: opacity 0.8s ease, transform 0.8s ease;
 }
 .boot.is-done { opacity: 0; transform: scale(1.02); pointer-events: none; }
+/* Loader mark: see docs/design/loader-brief.md. Motion is transform-only so it stays smooth
+   while the main thread is busy building the globe. */
+.boot-mark { position: relative; width: 112px; height: 112px; margin-bottom: 18px; }
+.boot-mark > * { position: absolute; }
+.boot-ring { inset: 0; width: 100%; height: 100%; overflow: visible; }
+.boot-ring ellipse { fill: none; stroke: var(--accent); stroke-opacity: 0.4; stroke-width: 1.4; }
 .boot-orb {
-  width: 44px; height: 44px; margin-bottom: 22px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #d9f6ff 0%, #5fd4ff 38%, #0d3b52 72%, transparent 74%);
-  box-shadow: 0 0 40px rgba(95, 212, 255, 0.35), 0 0 90px rgba(95, 212, 255, 0.12);
-  animation: orb 2.6s ease-in-out infinite;
+  left: 26px; top: 26px; width: 60px; height: 60px; border-radius: 50%; overflow: hidden;
+  background: radial-gradient(circle at 36% 30%, #e2f8ff 0%, #5fd4ff 34%, #0b3a50 78%);
+  box-shadow: 0 0 34px rgba(95, 212, 255, 0.35), 0 0 80px rgba(95, 212, 255, 0.12);
 }
-.boot-title { font: 600 22px/1 var(--sans); letter-spacing: -0.02em; color: #fff; }
-.boot-bar {
-  width: 160px; height: 3px; margin: 20px 0 12px; border-radius: 3px; overflow: hidden;
-  background: rgba(255, 255, 255, 0.08);
+/* A dotted grid drifting across the orb reads as a turning globe; faded at the limb. */
+.boot-grid {
+  position: absolute; inset: 0; border-radius: 50%;
+  -webkit-mask: radial-gradient(circle at 50% 50%, #000 40%, transparent 70%);
+  mask: radial-gradient(circle at 50% 50%, #000 40%, transparent 70%);
 }
-.boot-bar div { height: 100%; width: 0; border-radius: 3px; background: rgba(255, 255, 255, 0.85); transition: width 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.boot-status { min-height: 1.4em; font: 13px/1.4 var(--sans); color: var(--ink-3); }
-.boot.is-error .boot-status { color: var(--bad); max-width: 320px; text-align: center; }
-.boot.is-error .boot-orb { animation: none; filter: grayscale(1); opacity: 0.5; }
-.boot.is-error .boot-bar { visibility: hidden; }
-@keyframes orb { 50% { transform: scale(0.92); box-shadow: 0 0 24px rgba(95, 212, 255, 0.25), 0 0 60px rgba(95, 212, 255, 0.08); } }
+.boot-grid div {
+  width: 130px; height: 60px;
+  background: radial-gradient(circle, rgba(3, 20, 32, 0.42) 0 0.8px, transparent 1.2px) 0 0 / 7px 7px;
+  animation: boot-drift 14s linear infinite;
+}
+.boot-orb::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, rgba(255, 255, 255, 0.35), transparent 38%),
+    radial-gradient(circle at 50% 50%, transparent 58%, rgba(3, 12, 20, 0.55) 72%);
+}
+/* The orbit: a circle squashed and tilted into the logo's ellipse; the satellite is a comet
+   arc spinning inside it. The front copy is clipped to the near half so it passes over the orb. */
+.boot-orbit {
+  left: 10.5px; top: 10.5px; width: 91px; height: 91px; border-radius: 50%;
+  transform: rotate(-18deg) scaleY(0.352);
+}
+.boot-orbit.boot-front { clip-path: inset(50% 0 0 0); }
+.boot-orbit i {
+  position: absolute; inset: -1px; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 250deg, rgba(95, 212, 255, 0.15) 290deg, #e2f8ff 359deg, transparent 360deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  animation: boot-orbit 2.6s linear infinite;
+}
+.boot-title { font: 700 18px/1 var(--display); letter-spacing: 0.32em; margin-right: -0.32em; color: var(--ink); }
+.boot-sub { margin: 8px -0.24em 0 0; font: 10px/1 var(--mono); letter-spacing: 0.24em; color: var(--ink-3); }
+/* Determinate progress, Material 3 anatomy: active indicator, 4 px gap, track, stop dot. */
+.boot-bar { position: relative; width: 168px; height: 3px; margin: 22px 0 10px; --p: 0%; }
+.boot-bar div, .boot-bar::before, .boot-bar::after { position: absolute; top: 0; height: 3px; border-radius: 3px; }
+.boot-bar div { left: 0; width: var(--p); background: var(--accent); box-shadow: 0 0 8px rgba(95, 212, 255, 0.5); transition: width 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.boot-bar::before { content: ''; left: calc(var(--p) + 4px); right: 0; background: rgba(95, 212, 255, 0.14); transition: left 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.boot-bar::after { content: ''; right: 0; width: 3px; background: var(--accent); }
+.boot-line { display: flex; justify-content: space-between; gap: 12px; width: 168px; font: 11px/1.4 var(--mono); color: var(--ink-3); }
+.boot-pct { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.boot-status { min-height: 1.4em; }
+.boot.is-error .boot-line { width: auto; max-width: 320px; }
+.boot.is-error .boot-status { color: var(--bad); text-align: center; }
+.boot.is-error .boot-pct, .boot.is-error .boot-bar, .boot.is-error .boot-orbit, .boot.is-error .boot-ring { visibility: hidden; }
+.boot.is-error .boot-orb { filter: grayscale(1); opacity: 0.5; }
+.boot.is-error .boot-grid div { animation: none; }
+@keyframes boot-drift { to { transform: translateX(-70px); } } /* a multiple of the 7 px spacing: seamless loop */
+@keyframes boot-orbit { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .boot-grid div, .boot-orbit i { animation: none; }
+}
 
 @keyframes pulse { 50% { opacity: 0.45; } }
 @keyframes card-in { from { opacity: 0; transform: translateX(12px); } }

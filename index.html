@@ -75,10 +75,21 @@
   </div>
 
   <div id="boot" class="boot" role="status" aria-live="polite">
-    <div class="boot-orb" aria-hidden="true"></div>
-    <div class="boot-title">WorldView</div>
+    <!-- The app's logo, animated: orb, tilted orbit, a satellite passing behind and in front. -->
+    <div class="boot-mark" aria-hidden="true">
+      <svg class="boot-ring" viewBox="0 0 112 112"><ellipse cx="56" cy="56" rx="45.5" ry="16" transform="rotate(-18 56 56)" /></svg>
+      <div class="boot-orbit"><i></i></div>
+      <div class="boot-orb"><div class="boot-grid"><div></div></div></div>
+      <svg class="boot-ring boot-front" viewBox="0 0 112 112">
+        <clipPath id="boot-front-half"><rect x="0" y="56" width="112" height="56" transform="rotate(-18 56 56)" /></clipPath>
+        <ellipse cx="56" cy="56" rx="45.5" ry="16" transform="rotate(-18 56 56)" clip-path="url(#boot-front-half)" />
+      </svg>
+      <div class="boot-orbit boot-front"><i></i></div>
+    </div>
+    <div class="boot-title">WORLDVIEW</div>
+    <div class="boot-sub">GLOBAL ECONOMIC MONITOR</div>
     <div class="boot-bar" aria-hidden="true"><div id="boot-bar"></div></div>
-    <div id="boot-status" class="boot-status">Starting renderer…</div>
+    <div class="boot-line"><span id="boot-status" class="boot-status">Starting renderer…</span><span id="boot-pct" class="boot-pct" aria-hidden="true">0%</span></div>
   </div>
 
   <script type="module" src="/src/main.js"></script>
