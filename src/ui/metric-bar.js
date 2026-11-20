@@ -1,7 +1,7 @@
 /**
  * Metric switcher and legend for the globe colouring.
  */
-import { NO_DATA_COLOR } from '../data/color-scales.js';
+import { NO_DATA_COLOR, dimColor } from '../data/color-scales.js';
 
 export class MetricBar {
   constructor({ tabs, bins, caption }, metrics, onSelect) {
@@ -32,7 +32,7 @@ export class MetricBar {
     }
   }
 
-  setLegend(metric, scale, { when, count }) {
+  setLegend(metric, scale, { when, count, staleBefore = null, staleCount = 0, cachedAt = null }) {
     this.binsEl.replaceChildren();
     this.binsEl.style.setProperty('--bins', scale.bins.length);
     for (const bin of scale.bins) {
@@ -53,7 +53,11 @@ export class MetricBar {
     this.binsEl.append(ticks);
 
     const noData = `<span class="legend-nodata"><i style="--c:${NO_DATA_COLOR}"></i>No data</span>`;
-    this.captionEl.innerHTML = `${metric.label} · ${metric.unit} · ${count} countries · ${when}${noData}`;
+    const stale = staleBefore === null ? ''
+      : `<span class="legend-nodata" title="These countries' latest figure is older than ${staleBefore}; hover for the year"><i style="--c:${dimColor(scale.bins.at(-1).color)}"></i>Faded: ${staleCount} with figures before ${staleBefore}</span>`;
+    const cached = cachedAt === null ? ''
+      : `<span class="legend-cached">World Bank unreachable · saved copy from ${new Date(cachedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</span>`;
+    this.captionEl.innerHTML = `${metric.label} · ${metric.unit} · ${count} countries · ${when}${noData}${stale}${cached}`;
     this.captionEl.title = "Colour bands are computed over every year, so a colour means the same value in 1995 as today.";
   }
 

@@ -10,7 +10,7 @@ import { CountriesLayer } from './layers/countries.js';
 import { CitiesLayer } from './layers/cities.js';
 import { UserMarker } from './layers/user-marker.js';
 import { METRICS, fetchPanel } from './data/economy.js';
-import { buildScale } from './data/color-scales.js';
+import { buildScale, dimColor } from './data/color-scales.js';
 import { fetchLatestRates, fetchYearRates, quote, currencyHome, FX_FIRST_YEAR } from './data/fx.js';
 import { fetchCommodities, priceAt, commoditiesAvailable } from './data/commodities.js';
 import { Timeline } from './data/timeline.js';
@@ -24,11 +24,14 @@ import cities from './data/cities.json';
 
 const $ = (id) => document.getElementById(id);
 const IDLE_SPIN_AFTER_MS = 45_000;
+// In 'latest reported' mode, figures this many years behind the newest one are dimmed.
+const STALE_AFTER_YEARS = 2;
 const FX_POLL_MS = 15 * 60 * 1000;
 const COMMODITY_POLL_MS = 10 * 60 * 1000;
 
 const state = {
-  metric: METRICS[0],
+  metric: METRICS[0], // the selected tab; see active() for the panel actually shown
+  realPrices: false, // money metrics in constant 2015 US$ instead of current US$
   panels: new Map(), // metricId -> Panel
   scales: new Map(), // metricId -> scale built over every year, so colours mean the same in 1995 and today
   snapshotCache: new Map(), // `${metricId}:${year}` -> { snapshot, ranks }
@@ -42,6 +45,8 @@ const state = {
   commoditiesStatus: commoditiesAvailable ? 'loading' : 'off',
 };
 const timeline = new Timeline();
+/** The metric whose panel is shown for a tab: its constant-price twin when that is switched on. */
+const active = (metric) => (state.realPrices && metric.realVariant) || metric;
 
 function boot(message, progress) {
   $('boot-status').textContent = message;
@@ -88,6 +93,23 @@ async function init() {
   );
   new TimelineBar($('timeline'), timeline);
 
+  const realToggle = document.createElement('button');
+  realToggle.type = 'button';
+  realToggle.className = 'real-toggle';
+  realToggle.title = 'Adjust for US dollar inflation (constant 2015 US$), so rewinding shows real growth';
+  $('metric-tabs').after(realToggle);
+  const renderRealToggle = () => {
+    realToggle.hidden = !state.metric.real;
+    realToggle.textContent = state.realPrices ? 'Real · 2015 US$' : 'Nominal · current US$';
+    realToggle.setAttribute('aria-pressed', String(state.realPrices));
+  };
+  realToggle.addEventListener('click', () => {
+    state.realPrices = !state.realPrices;
+    selectMetric(state.metric);
+    // The card lists both money metrics, so fetch the other twin too.
+    Promise.allSettled(METRICS.filter((m) => m.real).map((m) => loadPanel(active(m)))).then(() => renderCard());
+  });
+
   // ── Economic panels
   async function loadPanel(metric) {
     if (state.panels.has(metric.id)) return state.panels.get(metric.id);
@@ -109,14 +131,33 @@ async function init() {
     return state.snapshotCache.get(key);
   }
 
+  /** In 'latest reported' mode, the first year that is not dimmed as out of date; else null. */
+  function staleCutoff(metric) {
+    const panel = state.panels.get(metric.id);
+    return timeline.year === null && panel ? panel.lastYear - STALE_AFTER_YEARS : null;
+  }
+
   function recolor({ animate = true } = {}) {
-    const metric = state.metric;
+    const metric = active(state.metric);
     const entry = snapshotFor(metric, timeline.year);
     const scale = state.scales.get(metric.id);
     if (!entry || !scale) return;
-    countries.setColors((iso3) => scale.colorFor(entry.snapshot.get(iso3)?.value), { animate });
+    const cutoff = staleCutoff(metric);
+    let staleCount = 0;
+    countries.setColors((iso3) => {
+      const point = entry.snapshot.get(iso3);
+      const color = scale.colorFor(point?.value);
+      if (point && cutoff !== null && point.year < cutoff) {
+        staleCount++;
+        return dimColor(color);
+      }
+      return color;
+    }, { animate });
     metricBar.setLegend(metric, scale, {
       count: entry.snapshot.size,
+      staleBefore: staleCount ? cutoff : null,
+      staleCount,
+      cachedAt: state.panels.get(metric.id)?.cachedAt ?? null,
       when: timeline.year === null ? 'latest reported' : String(timeline.year),
     });
   }
@@ -124,14 +165,16 @@ async function init() {
   async function selectMetric(metric) {
     state.metric = metric;
     metricBar.setActive(metric);
-    if (!state.panels.has(metric.id)) metricBar.setLoading(metric);
+    renderRealToggle();
+    const shown = active(metric);
+    if (!state.panels.has(shown.id)) metricBar.setLoading(shown);
     try {
-      await loadPanel(metric);
-      if (state.metric !== metric) return;
+      await loadPanel(shown);
+      if (active(state.metric) !== shown) return;
       recolor();
     } catch (error) {
-      console.warn(`[WorldView] ${metric.label} unavailable:`, error);
-      if (state.metric === metric) metricBar.setError(metric);
+      console.warn(`[WorldView] ${shown.label} unavailable:`, error);
+      if (active(state.metric) === shown) metricBar.setError(shown);
     }
     updateFeed();
     refreshHover();
@@ -246,14 +289,14 @@ async function init() {
     } else if (state.a) {
       const snapshots = new Map();
       const ranks = new Map();
-      for (const metric of METRICS) {
+      for (const metric of METRICS.map(active)) {
         const entry = snapshotFor(metric, year);
         if (!entry) continue;
         snapshots.set(metric.id, entry.snapshot);
         ranks.set(metric.id, entry.ranks);
       }
       countryCard.render({
-        a: state.a, b: state.b, comparing: state.comparing, metric: state.metric, year,
+        a: state.a, b: state.b, comparing: state.comparing, metric: active(state.metric), metrics: METRICS.map(active), year,
         snapshots, ranks, panels: state.panels,
         fx: state.fx.get(year ?? 'live') ?? null, fxStatus: state.fxStatus,
       });
@@ -341,12 +384,15 @@ async function init() {
     if (city) {
       showHoverLabel(position, `<b>${escapeHtml(city.name)}</b><span>${city.market ? 'Market hub · click for prices' : 'Click to fly in'}</span>`);
     } else if (country) {
-      const datum = snapshotFor(state.metric, timeline.year)?.snapshot.get(country.iso3);
-      const value = datum ? `${state.metric.format(datum.value)} <em>${datum.year}</em>` : 'No data';
+      const metric = active(state.metric);
+      const datum = snapshotFor(metric, timeline.year)?.snapshot.get(country.iso3);
+      const cutoff = staleCutoff(metric);
+      const old = datum && cutoff !== null && datum.year < cutoff ? ' · older figure' : '';
+      const value = datum ? `${metric.format(datum.value)} <em>${datum.year}${old}</em>` : 'No data';
       const hint = state.a && state.a.iso3 !== country.iso3
         ? (state.comparing ? 'Click to compare' : 'Shift + click to compare')
         : '';
-      showHoverLabel(position, `<b>${escapeHtml(country.name)}</b><span>${state.metric.label}: ${value}</span>${hint ? `<span class="hint">${hint}</span>` : ''}`);
+      showHoverLabel(position, `<b>${escapeHtml(country.name)}</b><span>${metric.label}: ${value}</span>${hint ? `<span class="hint">${hint}</span>` : ''}`);
     } else {
       hoverLabel.hidden = true;
     }

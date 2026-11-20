@@ -13,6 +13,14 @@ const RAMPS = {
 };
 export const NO_DATA_COLOR = '#1b222c';
 
+/** Fade a colour toward the no-data grey, for figures much older than the rest. */
+export function dimColor(hex, amount = 0.6) {
+  const parse = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const a = parse(hex);
+  const b = parse(NO_DATA_COLOR);
+  return `#${a.map((v, i) => Math.round(v + (b[i] - v) * amount).toString(16).padStart(2, '0')).join('')}`;
+}
+
 /**
  * Build a scale for one metric over the values currently loaded.
  * @returns {{ colorFor:(v:number|undefined)=>string, bins:Array<{color:string, from:number|null, to:number|null}> }}
