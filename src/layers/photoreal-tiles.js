@@ -4,8 +4,10 @@
 import * as Cesium from 'cesium';
 
 const GOOGLE_TILES_ASSET_ID = 2275207;
-const PRELOAD_BELOW_METRES = 30_000;
-const SHOW_BELOW_METRES = 2_500;
+// Tiles stream only close to the ground: city fly-ins stop at 10 km on the plain globe, and a
+// hint there invites zooming in. Preloading starts just above the threshold so they're ready.
+const PRELOAD_BELOW_METRES = 4_500;
+export const SHOW_BELOW_METRES = 3_000;
 
 export class PhotorealTiles {
   constructor(viewer) {
@@ -52,6 +54,11 @@ export class PhotorealTiles {
     }
   }
 
+  /** True when zooming in would bring up the 3D city: tiles exist and the quality level allows them. */
+  get available() {
+    return Boolean(this.tileset) && this.enabled && !this.suspended;
+  }
+
   get visible() {
     return this.tileset?.show === true;
   }
@@ -72,6 +79,9 @@ export class PhotorealTiles {
 
   resume() {
     this.suspended = false;
+    // With render-on-demand nothing draws once the camera stops, so ask for a frame to
+    // re-check altitude and bring the tiles in where the flight ended.
+    this.viewer.scene.requestRender();
   }
 
   #update() {
