@@ -9,11 +9,12 @@ import { PhotorealTiles } from './layers/photoreal-tiles.js';
 import { CountriesLayer } from './layers/countries.js';
 import { CitiesLayer } from './layers/cities.js';
 import { UserMarker } from './layers/user-marker.js';
-import { METRICS, fetchPanel, prefetchPanel } from './data/economy.js';
+import { METRICS, FIRST_YEAR, fetchPanel, prefetchPanel } from './data/economy.js';
 import { buildScale, dimColor } from './data/color-scales.js';
+import { SPANS, changeSnapshot, changeBreaks, formatChange } from './data/change.js';
 import { fetchLatestRates, fetchYearRates, quote, currencyHome, FX_FIRST_YEAR } from './data/fx.js';
 import { fetchCommodities, priceAt, commoditiesAvailable } from './data/commodities.js';
-import { Timeline } from './data/timeline.js';
+import { Timeline, LAST_YEAR } from './data/timeline.js';
 import { QualityController } from './quality.js';
 import { Hud } from './ui/hud.js';
 import { MetricBar } from './ui/metric-bar.js';
@@ -33,6 +34,7 @@ const COMMODITY_POLL_MS = 10 * 60 * 1000;
 const state = {
   metric: METRICS[0], // the selected tab; see active() for the panel actually shown
   realPrices: false, // money metrics in constant 2015 US$ instead of current US$
+  span: null, // null = level view; 5 | 10 | 20 = change over that many years
   panels: new Map(), // metricId -> Panel
   scales: new Map(), // metricId -> scale built over every year, so colours mean the same in 1995 and today
   snapshotCache: new Map(), // `${metricId}:${year}` -> { snapshot, ranks }
@@ -49,6 +51,35 @@ const timeline = new Timeline();
 /** The metric whose panel is shown for a tab: its constant-price twin when that is switched on. */
 const active = (metric) => (state.realPrices && metric.realVariant) || metric;
 
+/**
+ * Shareable view in the URL hash: #m=inflation&y=2015&d=10&r=1&c=EGY,SDN
+ * (metric, year, change span, real prices, selected countries). Unknown values are ignored.
+ */
+function readSharedView() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const year = Number(params.get('y'));
+  const span = Number(params.get('d'));
+  return {
+    metric: METRICS.find((m) => m.id === params.get('m')) ?? null,
+    year: Number.isInteger(year) && year > 0 ? year : null,
+    span: SPANS.includes(span) ? span : null,
+    real: params.get('r') === '1',
+    countries: (params.get('c') || '').split(',').filter((code) => /^[A-Z]{3}$/.test(code)).slice(0, 2),
+  };
+}
+
+function writeSharedView() {
+  const params = new URLSearchParams();
+  params.set('m', state.metric.id);
+  if (timeline.year !== null) params.set('y', timeline.year);
+  if (state.span) params.set('d', state.span);
+  if (state.realPrices) params.set('r', '1');
+  const selected = [state.a?.iso3, state.b?.iso3].filter(Boolean);
+  if (selected.length) params.set('c', selected.join(','));
+  // replaceState: scrubbing the timeline shouldn't fill the back button with every year.
+  history.replaceState(null, '', `${location.pathname}${location.search}#${params}`);
+}
+
 function boot(message, progress) {
   performance.mark(`boot:${message}`); // startup stages show up in DevTools' Performance panel
   $('boot-status').textContent = message;
@@ -57,6 +88,10 @@ function boot(message, progress) {
 }
 
 async function init() {
+  const shared = readSharedView(); // a link someone sent: applied as data arrives
+  if (shared.metric) state.metric = shared.metric;
+  state.span = shared.span;
+  state.realPrices = shared.real;
   boot('Starting renderer…', 0.15);
   const viewer = createGlobe('globe');
   if (import.meta.env.DEV) window.__viewer = viewer; // for profiling in dev builds only
@@ -117,7 +152,41 @@ async function init() {
   realToggle.type = 'button';
   realToggle.className = 'real-toggle';
   realToggle.title = 'Adjust for US dollar inflation (constant 2015 US$), so rewinding shows real growth';
-  $('metric-tabs').after(realToggle);
+  // Level or change over N years, beside the nominal/real switch.
+  const viewToggle = document.createElement('div');
+  viewToggle.className = 'view-toggle';
+  viewToggle.setAttribute('role', 'group');
+  viewToggle.setAttribute('aria-label', 'Show level or change');
+  const viewButtons = [null, ...SPANS].map((span) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = span ? `Δ ${span}y` : 'Level';
+    button.title = span ? `Change over ${span} years, between two reported years` : 'Value in the year shown';
+    button.addEventListener('click', () => {
+      state.span = span;
+      renderViewToggle();
+      recolor();
+      refreshHover();
+    });
+    viewToggle.append(button);
+    return [span, button];
+  });
+  // A span that would start before the data does (1990) has nothing to show, so it's disabled.
+  const renderViewToggle = () => {
+    const end = timeline.year ?? LAST_YEAR;
+    if (state.span && end - state.span < FIRST_YEAR) state.span = null;
+    for (const [span, button] of viewButtons) {
+      button.setAttribute('aria-pressed', String(span === state.span));
+      button.disabled = Boolean(span) && end - span < FIRST_YEAR;
+      if (button.disabled) button.title = `Needs data from ${end - span}; the series start in ${FIRST_YEAR}`;
+      else button.title = span ? `Change over ${span} years, between two reported years` : 'Value in the year shown';
+    }
+  };
+  renderViewToggle();
+  const optionsRow = document.createElement('div');
+  optionsRow.className = 'metric-options';
+  optionsRow.append(viewToggle, realToggle);
+  $('metric-tabs').after(optionsRow);
   const renderRealToggle = () => {
     realToggle.hidden = !state.metric.real;
     realToggle.textContent = state.realPrices ? 'Real · 2015 US$' : 'Nominal · current US$';
@@ -157,8 +226,83 @@ async function init() {
     return timeline.year === null && panel ? panel.lastYear - STALE_AFTER_YEARS : null;
   }
 
+  /** Change over state.span years, cached like the level snapshots. */
+  function changeView(metric) {
+    const panel = state.panels.get(metric.id);
+    if (!panel) return null;
+    const key = `${metric.id}:${timeline.year ?? 'live'}:d${state.span}`;
+    if (!state.snapshotCache.has(key)) state.snapshotCache.set(key, changeSnapshot(panel, metric, timeline.year, state.span));
+    const scaleKey = `${metric.id}:d${state.span}`;
+    if (!state.scales.has(scaleKey)) state.scales.set(scaleKey, buildScale({ scale: 'diverging', breaks: changeBreaks(panel, metric, state.span) }, []));
+    return { snapshot: state.snapshotCache.get(key), scale: state.scales.get(scaleKey) };
+  }
+
+  function recolorChange(metric, { animate }) {
+    const view = changeView(metric);
+    if (!view) return;
+    const cutoff = staleCutoff(metric);
+    let staleCount = 0;
+    countries.setColors((iso3) => {
+      const point = view.snapshot.get(iso3);
+      const color = view.scale.colorFor(point?.value);
+      if (point && cutoff !== null && point.toYear < cutoff) {
+        staleCount++;
+        return dimColor(color);
+      }
+      return color;
+    }, { animate });
+    const legendMetric = {
+      label: `${metric.label}: change over ${state.span} years`,
+      unit: metric.change === 'pct' ? '% change' : 'percentage points',
+      format: (v) => formatChange(metric, v),
+    };
+    metricBar.setLegend(legendMetric, view.scale, {
+      count: view.snapshot.size,
+      staleBefore: staleCount ? cutoff : null,
+      staleCount,
+      cachedAt: state.panels.get(metric.id)?.cachedAt ?? null,
+      when: timeline.year === null ? 'to latest reported year' : `${timeline.year - state.span}–${timeline.year}`,
+    });
+    renderMovers(metric, view.snapshot);
+  }
+
+  /** Top three risers and fallers, each a link that selects and frames the country. */
+  function renderMovers(metric, snapshot) {
+    const el = $('movers');
+    el.replaceChildren();
+    el.hidden = !snapshot;
+    if (!snapshot) return;
+    const ranked = [...snapshot].sort((x, y) => y[1].value - x[1].value);
+    const group = (label, items) => {
+      const span = document.createElement('span');
+      span.className = 'movers-group';
+      span.append(label);
+      for (const [iso3, point] of items) {
+        const country = countries.get(iso3);
+        if (!country) continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = `${country.name} ${formatChange(metric, point.value)}`;
+        button.title = `${point.fromYear}–${point.toYear}`;
+        button.addEventListener('click', () => {
+          selectCountry(country);
+          director.frame(...padBox(country.frameBox));
+        });
+        span.append(button);
+      }
+      return span;
+    };
+    el.append(group('▲', ranked.slice(0, 3)), group('▼', ranked.slice(-3).reverse()));
+  }
+
   function recolor({ animate = true } = {}) {
     const metric = active(state.metric);
+    writeSharedView();
+    if (state.span) {
+      recolorChange(metric, { animate });
+      return;
+    }
+    renderMovers(metric, null);
     const entry = snapshotFor(metric, timeline.year);
     const scale = state.scales.get(metric.id);
     if (!entry || !scale) return;
@@ -283,6 +427,7 @@ async function init() {
   // ── Timeline
   timeline.onChange(async () => {
     const year = timeline.year;
+    renderViewToggle();
     document.body.classList.toggle('is-archive', year !== null);
     $('epoch').textContent = year ?? '';
     cityLayer.setArchive(year !== null);
@@ -333,6 +478,7 @@ async function init() {
     countries.setSelected('a', country.iso3);
     setB(null, false);
     renderCard();
+    writeSharedView();
   }
 
   function setB(country, render = true) {
@@ -340,6 +486,7 @@ async function init() {
     state.comparing = false;
     countries.setSelected('b', country?.iso3 ?? null);
     if (render) renderCard();
+    writeSharedView();
   }
 
   function openHub(city) {
@@ -356,6 +503,7 @@ async function init() {
     cardRoot.hidden = true;
     cardRoot.replaceChildren();
     document.body.classList.remove('has-card');
+    writeSharedView();
   }
 
   function selectCountry(country, { compare = false } = {}) {
@@ -408,11 +556,17 @@ async function init() {
       const datum = snapshotFor(metric, timeline.year)?.snapshot.get(country.iso3);
       const cutoff = staleCutoff(metric);
       const old = datum && cutoff !== null && datum.year < cutoff ? ' · older figure' : '';
-      const value = datum ? `${metric.format(datum.value)} <em>${datum.year}${old}</em>` : 'No data';
+      let value = datum ? `${metric.format(datum.value)} <em>${datum.year}${old}</em>` : 'No data';
+      if (state.span) {
+        const change = changeView(metric)?.snapshot.get(country.iso3);
+        value = change
+          ? `${formatChange(metric, change.value)} <em>${change.fromYear}→${change.toYear}</em>`
+          : `No data for both ends of ${state.span} years`;
+      }
       const hint = state.a && state.a.iso3 !== country.iso3
         ? (state.comparing ? 'Click to compare' : 'Shift + click to compare')
         : '';
-      showHoverLabel(position, `<b>${escapeHtml(country.name)}</b><span>${metric.label}: ${value}</span>${hint ? `<span class="hint">${hint}</span>` : ''}`);
+      showHoverLabel(position, `<b>${escapeHtml(country.name)}</b><span>${metric.label}${state.span ? ' change' : ''}: ${value}</span>${hint ? `<span class="hint">${hint}</span>` : ''}`);
     } else {
       hoverLabel.hidden = true;
     }
@@ -565,6 +719,13 @@ async function init() {
   // ── Data: active metric first, everything else in the background.
   boot('Connecting to data…', 0.7);
   await selectMetric(state.metric);
+  const [sharedA, sharedB] = shared.countries.map((iso3) => countries.get(iso3)).filter(Boolean);
+  if (sharedA) {
+    setA(sharedA);
+    if (sharedB) setB(sharedB);
+    director.frame(...padBox(sharedA.frameBox));
+  }
+  if (shared.year !== null) timeline.set(shared.year);
   Promise.allSettled(METRICS.slice(1).map(loadPanel)).then(() => {
     updateFeed();
     renderCard();

@@ -116,3 +116,25 @@ test('fetchPanel falls back to an expired cached copy when the World Bank fails'
     delete globalThis.localStorage;
   }
 });
+
+test('change: exact years only, percent for levels, points for rates', async () => {
+  const { changeFor, changeSnapshot, changeBreaks, formatChange } = await import('../src/data/change.js');
+  const p = new Panel(new Map([
+    ['AAA', new Map([[2010, 100], [2015, 150], [2020, 300]])],
+    ['BBB', new Map([[2011, 50], [2020, 40]])], // no 2010 point: no 10-year change
+  ]));
+  const level = { change: 'pct' };
+  const rate = { change: 'pp' };
+  assert.deepEqual(changeFor(p, level, 'AAA', null, 10), { value: 200, fromYear: 2010, toYear: 2020 });
+  assert.deepEqual(changeFor(p, rate, 'AAA', 2015, 5), { value: 50, fromYear: 2010, toYear: 2015 });
+  assert.equal(changeFor(p, level, 'BBB', null, 10), null);
+  assert.equal(changeSnapshot(p, level, null, 10).size, 1);
+  const breaks = changeBreaks(p, level, 5);
+  assert.equal(breaks.length, 6);
+  assert.ok(breaks[0] < 0 && breaks[0] > -100); // percent falls can't pass −100%
+  assert.equal(Math.round((1 + breaks[0] / 100) * (1 + breaks[5] / 100) * 100) / 100, 1); // ratio-symmetric
+  const pp = changeBreaks(p, rate, 5);
+  assert.equal(pp[0], -pp[5]);
+  assert.equal(formatChange(level, 200), '+200%');
+  assert.equal(formatChange(rate, -1.25), '−1.3 pp');
+});
