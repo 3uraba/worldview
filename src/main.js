@@ -9,7 +9,7 @@ import { PhotorealTiles } from './layers/photoreal-tiles.js';
 import { CountriesLayer } from './layers/countries.js';
 import { CitiesLayer } from './layers/cities.js';
 import { UserMarker } from './layers/user-marker.js';
-import { METRICS, fetchPanel } from './data/economy.js';
+import { METRICS, fetchPanel, prefetchPanel } from './data/economy.js';
 import { buildScale, dimColor } from './data/color-scales.js';
 import { fetchLatestRates, fetchYearRates, quote, currencyHome, FX_FIRST_YEAR } from './data/fx.js';
 import { fetchCommodities, priceAt, commoditiesAvailable } from './data/commodities.js';
@@ -50,6 +50,7 @@ const timeline = new Timeline();
 const active = (metric) => (state.realPrices && metric.realVariant) || metric;
 
 function boot(message, progress) {
+  performance.mark(`boot:${message}`); // startup stages show up in DevTools' Performance panel
   $('boot-status').textContent = message;
   $('boot-bar').style.width = `${progress * 100}%`;
 }
@@ -85,6 +86,7 @@ async function init() {
   if (import.meta.env.DEV) window.__quality = quality;
 
   boot('Loading borders…', 0.35);
+  prefetchPanel(state.metric); // the World Bank request runs while the borders build
   const countries = await new CountriesLayer(viewer).load(`${import.meta.env.BASE_URL}data/countries.geojson`);
   const cityLayer = new CitiesLayer(viewer, cities);
 
