@@ -6,6 +6,8 @@
 import * as Cesium from 'cesium';
 
 const BORDER_COLOR = Cesium.Color.fromCssColorString('#8fd8ff').withAlpha(0.22);
+// Plain lines read stronger than draped ones at the same alpha, so the orbit borders are fainter.
+const FAR_BORDER_COLOR = BORDER_COLOR.withAlpha(0.15);
 const SELECT_COLORS = {
   a: Cesium.Color.fromCssColorString('#e8fbff'),
   b: Cesium.Color.fromCssColorString('#ffcf7a'),
@@ -16,6 +18,17 @@ const HOVER_ALPHA = 0.95;
 const FADE_START_METRES = 2_500_000;
 const FADE_END_METRES = 300_000;
 const TWEEN_MS = 650;
+// The globe has no terrain, so the fill doesn't need draping (GroundPrimitive builds shadow
+// volumes on web workers and draws them with stencil passes every frame). A plain polygon a
+// little above the ellipsoid clears the globe's tessellation; the fill is hidden below 300 km.
+const FILL_HEIGHT_METRES = 1500;
+// Borders and selection outlines sit just above the fill. Seen from orbit the offset is
+// invisible; close up it would show, so below NEAR_BORDERS_BELOW the draped (ground)
+// borders take over. They are expensive to build, so they load on the first descent.
+const BORDER_HEIGHT_METRES = 1800;
+const SELECT_HEIGHT_METRES = 2100;
+const NEAR_BORDERS_BELOW = 400_000;
+const NEAR_BORDERS_LOAD_BELOW = 1_200_000;
 
 export class CountriesLayer {
   constructor(viewer) {
@@ -36,7 +49,7 @@ export class CountriesLayer {
     const geojson = await response.json();
 
     const fillInstances = [];
-    const borderInstances = [];
+    this.borderRings = [];
 
     for (const feature of geojson.features) {
       const { name, iso3, continent, label } = feature.properties;
@@ -62,33 +75,40 @@ export class CountriesLayer {
               rings.slice(1).map((hole) => new Cesium.PolygonHierarchy(toPositions(hole))),
             ),
             arcType: Cesium.ArcType.RHUMB,
+            height: FILL_HEIGHT_METRES,
+            vertexFormat: Cesium.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT, // flat colour: positions only
           }),
           attributes: {
             color: Cesium.ColorGeometryInstanceAttribute.fromColor(Cesium.Color.TRANSPARENT),
           },
         }));
-        for (const ring of rings) borderInstances.push(lineInstance(ring, BORDER_COLOR));
+        this.borderRings.push(...rings);
       }
     }
 
-    this.fill = this.viewer.scene.groundPrimitives.add(new Cesium.GroundPrimitive({
+    this.fill = this.viewer.scene.primitives.add(new Cesium.Primitive({
       geometryInstances: fillInstances,
       appearance: new Cesium.PerInstanceColorAppearance({ flat: true, translucent: true }),
-      classificationType: Cesium.ClassificationType.TERRAIN,
       asynchronous: true,
       releaseGeometryInstances: true,
     }));
-    this.viewer.scene.groundPrimitives.add(new Cesium.GroundPolylinePrimitive({
-      geometryInstances: borderInstances,
-      appearance: new Cesium.PolylineColorAppearance(),
-      classificationType: Cesium.ClassificationType.TERRAIN,
-    }));
+    performance.mark('countries:geometry-built');
 
     for (const country of this.countries.values()) country.frameBox = frameBoxOf(country);
 
     this.viewer.scene.postRender.addEventListener(() => this.#updateAltitudeFade());
     this.viewer.renderLoop.onTick(() => this.#stepTween());
     await this.viewer.renderLoop.untilReady(this.fill);
+    performance.mark('countries:fill-ready');
+    // Borders start once the colours are up, so the two don't compete for the geometry workers.
+    this.farBorders = this.viewer.scene.primitives.add(new Cesium.Primitive({
+      geometryInstances: this.borderRings.map((ring) => lineInstance(ring, FAR_BORDER_COLOR, 1, BORDER_HEIGHT_METRES)),
+      appearance: new Cesium.PolylineColorAppearance(),
+      asynchronous: true,
+      releaseGeometryInstances: true,
+    }));
+    this.viewer.renderLoop.untilReady(this.farBorders).then(() => performance.mark('countries:borders-ready'));
+    this.#updateAltitudeFade();
     this.#applyColors();
     return this;
   }
@@ -144,18 +164,17 @@ export class CountriesLayer {
   setSelected(slot, iso3) {
     if (this.selection[slot] === iso3) return;
     this.selection[slot] = iso3;
-    const primitives = this.viewer.scene.groundPrimitives;
+    const primitives = this.viewer.scene.primitives;
     if (this.selectionPrimitives[slot]) primitives.remove(this.selectionPrimitives[slot]);
     this.selectionPrimitives[slot] = null;
     this.viewer.renderLoop.request();
 
     const country = iso3 && this.get(iso3);
     if (!country) return;
-    const instances = country.polygons.map(({ rings }) => lineInstance(rings[0], SELECT_COLORS[slot], 3));
-    this.selectionPrimitives[slot] = primitives.add(new Cesium.GroundPolylinePrimitive({
+    const instances = country.polygons.map(({ rings }) => lineInstance(rings[0], SELECT_COLORS[slot], 3, SELECT_HEIGHT_METRES));
+    this.selectionPrimitives[slot] = primitives.add(new Cesium.Primitive({
       geometryInstances: instances,
       appearance: new Cesium.PolylineColorAppearance(),
-      classificationType: Cesium.ClassificationType.TERRAIN,
     }));
     this.viewer.renderLoop.untilReady(this.selectionPrimitives[slot]);
   }
@@ -171,8 +190,28 @@ export class CountriesLayer {
     return null;
   }
 
+  /** Plain borders from orbit; draped ones close up, built the first time the camera gets near. */
+  #updateBorders(height) {
+    if (!this.farBorders) return;
+    if (!this.nearBorders && height < NEAR_BORDERS_LOAD_BELOW) {
+      this.nearBorders = this.viewer.scene.groundPrimitives.add(new Cesium.GroundPolylinePrimitive({
+        geometryInstances: this.borderRings.map((ring) => lineInstance(ring, BORDER_COLOR)),
+        appearance: new Cesium.PolylineColorAppearance(),
+        classificationType: Cesium.ClassificationType.TERRAIN,
+        show: false,
+      }));
+      this.viewer.renderLoop.untilReady(this.nearBorders).then(() => this.#updateBorders(this.viewer.camera.positionCartographic.height));
+    }
+    const near = Boolean(this.nearBorders?.ready) && height < NEAR_BORDERS_BELOW;
+    if (this.farBorders.show === !near) return;
+    this.farBorders.show = !near;
+    if (this.nearBorders) this.nearBorders.show = near;
+    this.viewer.scene.requestRender();
+  }
+
   #updateAltitudeFade() {
     const height = this.viewer.camera.positionCartographic.height;
+    this.#updateBorders(height);
     const t = Cesium.Math.clamp((height - FADE_END_METRES) / (FADE_START_METRES - FADE_END_METRES), 0, 1);
     const alpha = Math.round(t * 20) / 20; // quantised so we only re-colour on real change
     if (alpha === this.altitudeAlpha) return;
@@ -203,13 +242,23 @@ export class CountriesLayer {
   }
 }
 
-function toPositions(ring) {
-  return Cesium.Cartesian3.fromDegreesArray(ring.flat());
+function toPositions(ring, height = 0) {
+  if (!height) return Cesium.Cartesian3.fromDegreesArray(ring.flat());
+  return Cesium.Cartesian3.fromDegreesArrayHeights(ring.flatMap(([lon, lat]) => [lon, lat, height]));
 }
 
-function lineInstance(ring, color, width = 1) {
+/** A border line: plain at a height above the fill, or draped on the ground when height is null. */
+function lineInstance(ring, color, width = 1, height = null) {
+  const geometry = height === null
+    ? new Cesium.GroundPolylineGeometry({ positions: toPositions(ring), width })
+    : new Cesium.PolylineGeometry({
+      positions: toPositions(ring, height),
+      width,
+      arcType: Cesium.ArcType.RHUMB,
+      vertexFormat: Cesium.PolylineColorAppearance.VERTEX_FORMAT,
+    });
   return new Cesium.GeometryInstance({
-    geometry: new Cesium.GroundPolylineGeometry({ positions: toPositions(ring), width }),
+    geometry,
     attributes: { color: Cesium.ColorGeometryInstanceAttribute.fromColor(color) },
   });
 }

@@ -86,13 +86,26 @@ export class Panel {
 /**
  * @param keep (iso3) => boolean — drop codes we can't draw, e.g. World Bank aggregates like "World"
  */
+const inflight = new Map(); // code -> download started early by prefetchPanel
+
+/** Start downloading a panel now (if it isn't cached) so fetchPanel can pick it up later. */
+export function prefetchPanel(metric) {
+  const cacheKey = `wb:panel:v2:${metric.code}`;
+  if (inflight.has(metric.code) || readCache(cacheKey, CACHE_TTL_MS)) return;
+  const download = downloadPanel(metric);
+  download.catch(() => {}); // fetchPanel reports the error when it awaits this
+  inflight.set(metric.code, download);
+}
+
 export async function fetchPanel(metric, keep = () => true) {
   const cacheKey = `wb:panel:v2:${metric.code}`;
   let compact = readCache(cacheKey, CACHE_TTL_MS);
   let cachedAt = null; // set when we fall back to an expired copy
   if (!compact) {
+    const early = inflight.get(metric.code);
+    inflight.delete(metric.code);
     try {
-      compact = await downloadPanel(metric);
+      compact = await (early ?? downloadPanel(metric));
       writeCache(cacheKey, compact);
     } catch (error) {
       const old = readCacheEntry(cacheKey);
