@@ -6,8 +6,8 @@ import * as Cesium from 'cesium';
 const GOOGLE_TILES_ASSET_ID = 2275207;
 // Tiles stream only close to the ground: city fly-ins stop at 10 km on the plain globe, and a
 // hint there invites zooming in. Preloading starts just above the threshold so they're ready.
-const PRELOAD_BELOW_METRES = 6_000;
-export const SHOW_BELOW_METRES = 4_000;
+const PRELOAD_BELOW_METRES = 4_500;
+export const SHOW_BELOW_METRES = 3_000;
 
 export class PhotorealTiles {
   constructor(viewer) {
