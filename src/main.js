@@ -192,7 +192,8 @@ async function init() {
   const moreButton = document.createElement('button');
   moreButton.type = 'button';
   moreButton.className = 'metric-chip metric-more';
-  moreButton.textContent = '…';
+  // Three dots drawn as an icon so they sit on the button's centre line (a typed … sits on the baseline).
+  moreButton.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg>';
   moreButton.setAttribute('aria-label', 'More options: range and real prices');
   moreButton.setAttribute('aria-expanded', 'false');
   const moreGroup = document.createElement('span');
@@ -208,7 +209,11 @@ async function init() {
     if (!moreGroup.hidden && !metricRow.contains(event.target)) setMoreOpen(false);
   });
   const renderMoreDot = () => moreButton.classList.toggle('has-active', Boolean(state.span) || (state.realPrices && Boolean(state.metric.real)));
-  metricRow.append($('metric-tabs'), moreButton, moreGroup);
+  // One pill holds the dots and, when open, the options.
+  const morePill = document.createElement('span');
+  morePill.className = 'more-pill';
+  morePill.append(moreButton, moreGroup);
+  metricRow.append($('metric-tabs'), morePill);
   renderViewToggle();
   const renderRealToggle = () => {
     realToggle.hidden = !state.metric.real;
