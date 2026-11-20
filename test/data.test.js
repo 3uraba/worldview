@@ -69,12 +69,20 @@ test('sessionStatus: London weekday hours and weekend', () => {
 });
 
 test('color scale: quantile bins, diverging breaks, no-data colour', () => {
-  const metric = { scale: 'sequential', tone: 'size' };
-  const scale = buildScale(metric, Array.from({ length: 600 }, (_, i) => i));
-  assert.equal(scale.bins.length, 6);
+  const scale = buildScale({ palette: 'size' }, Array.from({ length: 800 }, (_, i) => i));
+  assert.equal(scale.bins.length, 8);
   assert.equal(scale.colorFor(0), scale.bins[0].color);
-  assert.equal(scale.colorFor(599), scale.bins[5].color);
+  assert.equal(scale.colorFor(799), scale.bins[7].color);
   assert.equal(scale.colorFor(undefined), NO_DATA_COLOR);
-  const growth = buildScale({ scale: 'diverging', breaks: [-4, -1.5, -0.25, 0.25, 2, 5] }, []);
-  assert.equal(growth.colorFor(0), growth.bins[3].color, 'zero sits in the neutral middle bin');
+  const growth = buildScale({ palette: 'diverging', breaks: [-10, -5, -2, -0.5, 0.5, 2, 4, 7] }, []);
+  assert.equal(growth.bins.length, 9);
+  assert.equal(growth.colorFor(0), growth.bins[4].color, 'zero sits in the neutral middle bin');
+});
+
+test('color scale: outliers cannot share a band with ordinary values', () => {
+  const inflation = buildScale({ palette: 'inflation', breaks: [0, 2, 4, 7, 12, 25, 50, 100] }, []);
+  assert.notEqual(inflation.colorFor(14.1), inflation.colorFor(138.8), 'Egypt 2025 vs Sudan 2022');
+  assert.equal(inflation.colorFor(138.8), inflation.colorFor(5000), 'everything past 100% is one open band');
+  assert.notEqual(inflation.colorFor(-1), inflation.colorFor(1), 'deflation has its own colour');
+  assert.equal(new Set(inflation.bins.map((b) => b.color)).size, 9, 'every band is distinct');
 });

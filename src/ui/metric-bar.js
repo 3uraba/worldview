@@ -34,6 +34,7 @@ export class MetricBar {
 
   setLegend(metric, scale, { when, count }) {
     this.binsEl.replaceChildren();
+    this.binsEl.style.setProperty('--n', scale.bins.length);
     for (const bin of scale.bins) {
       const swatch = document.createElement('div');
       swatch.className = 'legend-bin';
@@ -54,6 +55,19 @@ export class MetricBar {
     const noData = `<span class="legend-nodata"><i style="--c:${NO_DATA_COLOR}"></i>No data</span>`;
     this.captionEl.innerHTML = `${metric.label} · ${metric.unit} · ${count} countries · ${when}${noData}`;
     this.captionEl.title = "Colour bands are computed over every year, so a colour means the same value in 1995 as today.";
+  }
+
+  /** War overlay key: { count, year } or { note } when the selected year has no conflict data. */
+  setWar(info) {
+    if (!this.warEl) {
+      this.warEl = document.createElement('div');
+      this.warEl.className = 'legend-war';
+      this.warEl.title = 'Hatched: 1,000+ battle-related deaths on the territory that year (Uppsala Conflict Data Program). Hover a country for the count.';
+      this.captionEl.after(this.warEl);
+    }
+    this.warEl.innerHTML = info.note
+      ? `<i></i>${info.note}`
+      : `<i></i>War · 1,000+ battle deaths · ${info.count} ${info.count === 1 ? 'country' : 'countries'} in ${info.year}`;
   }
 
   setLoading(metric) {

@@ -9,7 +9,7 @@ import { PhotorealTiles } from './layers/photoreal-tiles.js';
 import { CountriesLayer } from './layers/countries.js';
 import { CitiesLayer } from './layers/cities.js';
 import { UserMarker } from './layers/user-marker.js';
-import { METRICS, fetchPanel } from './data/economy.js';
+import { METRICS, CONFLICT, WAR_DEATHS, CONFLICT_DEATHS, fetchPanel } from './data/economy.js';
 import { buildScale } from './data/color-scales.js';
 import { fetchLatestRates, fetchYearRates, quote, currencyHome, FX_FIRST_YEAR } from './data/fx.js';
 import { fetchCommodities, priceAt, commoditiesAvailable } from './data/commodities.js';
@@ -97,6 +97,31 @@ async function init() {
     return panel;
   }
 
+  // ── Armed conflict overlay (UCDP battle deaths). Live mode uses the latest year UCDP covers.
+  let conflictPanel = null;
+  fetchPanel(CONFLICT, (iso3) => Boolean(countries.get(iso3)))
+    .then((panel) => { conflictPanel = panel; updateWar(); refreshHover(); renderCard(); })
+    .catch((error) => console.warn('[WorldView] Conflict data unavailable:', error));
+
+  /** @returns {{level:'war'|'conflict'|'none', deaths:number, year:number}|null} null when the year isn't covered */
+  function conflictFor(iso3, year = timeline.year) {
+    if (!conflictPanel) return null;
+    const y = year ?? conflictPanel.lastYear;
+    if (y > conflictPanel.lastYear) return null;
+    const deaths = conflictPanel.get(iso3, y)?.value ?? 0;
+    const level = deaths >= WAR_DEATHS ? 'war' : deaths >= CONFLICT_DEATHS ? 'conflict' : 'none';
+    return { level, deaths, year: y };
+  }
+
+  function updateWar() {
+    if (!conflictPanel) return;
+    const atWar = [...countries.countries.keys()].filter((iso3) => conflictFor(iso3)?.level === 'war');
+    countries.setWar(atWar);
+    metricBar.setWar(timeline.year !== null && timeline.year > conflictPanel.lastYear
+      ? { note: `War data ends ${conflictPanel.lastYear}` }
+      : { count: atWar.length, year: timeline.year ?? conflictPanel.lastYear });
+  }
+
   function snapshotFor(metric, year) {
     const key = `${metric.id}:${year ?? 'live'}`;
     if (!state.snapshotCache.has(key)) {
@@ -119,6 +144,7 @@ async function init() {
       count: entry.snapshot.size,
       when: timeline.year === null ? 'latest reported' : String(timeline.year),
     });
+    updateWar();
   }
 
   async function selectMetric(metric) {
@@ -256,6 +282,7 @@ async function init() {
         a: state.a, b: state.b, comparing: state.comparing, metric: state.metric, year,
         snapshots, ranks, panels: state.panels,
         fx: state.fx.get(year ?? 'live') ?? null, fxStatus: state.fxStatus,
+        conflict: conflictPanel ? (iso3) => conflictFor(iso3, year) : null,
       });
     } else {
       return;
@@ -344,7 +371,11 @@ async function init() {
       const hint = state.a && state.a.iso3 !== country.iso3
         ? (state.comparing ? 'Click to compare' : 'Shift + click to compare')
         : '';
-      showHoverLabel(position, `<b>${escapeHtml(country.name)}</b><span>${state.metric.label}: ${value}</span>${hint ? `<span class="hint">${hint}</span>` : ''}`);
+      const c = conflictFor(country.iso3);
+      const war = c && c.level !== 'none'
+        ? `<span class="${c.level === 'war' ? 'war' : 'conflict'}">${c.level === 'war' ? 'War' : 'Armed conflict'} · ${c.deaths.toLocaleString('en-US')} battle deaths <em>${c.year}</em></span>`
+        : '';
+      showHoverLabel(position, `<b>${escapeHtml(country.name)}</b><span>${state.metric.label}: ${value}</span>${war}${hint ? `<span class="hint">${hint}</span>` : ''}`);
     } else {
       hoverLabel.hidden = true;
     }

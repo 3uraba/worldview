@@ -11,7 +11,11 @@ const SELECT_COLORS = {
   b: Cesium.Color.fromCssColorString('#ffcf7a'),
 };
 const FILL_ALPHA = 0.66;
-const HOVER_ALPHA = 0.95;
+// Hover raises opacity only slightly and never tints, so the hovered colour still matches the legend.
+const HOVER_ALPHA = 0.8;
+// War hatching: red stripes of roughly the same width on every country.
+const WAR_STRIPE = Cesium.Color.fromCssColorString('#ff4d3d').withAlpha(0.7);
+const WAR_STRIPES_PER_DEGREE = 0.9;
 // Fill fades out as the camera descends so city-level imagery stays readable.
 const FADE_START_METRES = 2_500_000;
 const FADE_END_METRES = 300_000;
@@ -28,6 +32,8 @@ export class CountriesLayer {
     this.selection = { a: null, b: null };
     this.selectionPrimitives = { a: null, b: null };
     this.altitudeAlpha = 1;
+    this.war = new Set();
+    this.warPrimitives = new Map(); // iso3 -> GroundPrimitive, created on first use
   }
 
   async load(url) {
@@ -156,6 +162,23 @@ export class CountriesLayer {
     }));
   }
 
+  /** Hatch the given countries as at war. Primitives are built once per country and toggled after. */
+  setWar(iso3s) {
+    this.war = new Set(iso3s);
+    for (const iso3 of this.war) {
+      if (!this.warPrimitives.has(iso3) && this.countries.has(iso3)) {
+        this.warPrimitives.set(iso3, this.viewer.scene.groundPrimitives.add(warPrimitive(this.countries.get(iso3))));
+      }
+    }
+    this.#applyWar();
+  }
+
+  #applyWar() {
+    for (const [iso3, primitive] of this.warPrimitives) {
+      primitive.show = this.war.has(iso3) && this.altitudeAlpha > 0.3;
+    }
+  }
+
   /** @returns country at a lon/lat, or null */
   countryAt(lon, lat) {
     for (const country of this.countries.values()) {
@@ -175,6 +198,7 @@ export class CountriesLayer {
     this.altitudeAlpha = alpha;
     this.fill.show = alpha > 0;
     this.#applyColors();
+    this.#applyWar();
   }
 
   #applyColors() {
@@ -188,7 +212,6 @@ export class CountriesLayer {
     const base = this.colors.get(iso3);
     let color = base ?? Cesium.Color.TRANSPARENT;
     const hovered = this.hovered === iso3;
-    if (hovered) color = Cesium.Color.lerp(color, Cesium.Color.WHITE, 0.25, new Cesium.Color());
     color = color.withAlpha((hovered ? HOVER_ALPHA : FILL_ALPHA) * this.altitudeAlpha * (base ? 1 : 0));
     const value = Cesium.ColorGeometryInstanceAttribute.toValue(color);
     for (const id of country.instanceIds) {
@@ -196,6 +219,35 @@ export class CountriesLayer {
       if (attributes) attributes.color = value;
     }
   }
+}
+
+function warPrimitive(country) {
+  const [west, south, east, north] = country.frameBox;
+  const repeat = Cesium.Math.clamp(Math.max(east - west, north - south) * WAR_STRIPES_PER_DEGREE, 3, 60);
+  return new Cesium.GroundPrimitive({
+    geometryInstances: country.polygons.map(({ rings }) => new Cesium.GeometryInstance({
+      geometry: new Cesium.PolygonGeometry({
+        polygonHierarchy: new Cesium.PolygonHierarchy(
+          toPositions(rings[0]),
+          rings.slice(1).map((hole) => new Cesium.PolygonHierarchy(toPositions(hole))),
+        ),
+        arcType: Cesium.ArcType.RHUMB,
+        vertexFormat: Cesium.MaterialAppearance.MaterialSupport.TEXTURED.vertexFormat,
+      }),
+    })),
+    appearance: new Cesium.MaterialAppearance({
+      material: Cesium.Material.fromType('Stripe', {
+        horizontal: false,
+        evenColor: WAR_STRIPE,
+        oddColor: Cesium.Color.TRANSPARENT,
+        repeat,
+      }),
+      translucent: true,
+      flat: true,
+    }),
+    classificationType: Cesium.ClassificationType.TERRAIN,
+    asynchronous: true,
+  });
 }
 
 function toPositions(ring) {

@@ -89,6 +89,14 @@ export class CountryCard {
     }
     table.append(fxRow);
 
+    // Armed conflict (UCDP battle-related deaths on the country's territory)
+    if (s.conflict) {
+      const conflictRow = el('div', 'card-row card-row-conflict');
+      conflictRow.append(el('div', 'card-label', 'Conflict'));
+      for (const country of countries) conflictRow.append(conflictCell(s.conflict(country.iso3), year));
+      table.append(conflictRow);
+    }
+
     // History chart, with the timeline's year marked
     const chart = el('div', 'card-chart');
     chart.append(el('div', 'card-chart-title', `${metric.label} · ${metric.unit}`));
@@ -166,4 +174,22 @@ function countryTitle(country, slot) {
   wrap.append(el('div', 'card-eyebrow', `${country.iso3} · ${country.continent.toUpperCase()}`));
   wrap.append(el('h2', '', country.name));
   return wrap;
+}
+
+function conflictCell(c, year) {
+  const cell = el('div', 'card-value');
+  if (!c) {
+    cell.append(el('b', 'is-empty', year === null ? 'No data' : `No ${year} data`));
+    cell.append(el('small', '', 'UCDP data ends earlier'));
+    return cell;
+  }
+  if (c.level === 'none') {
+    cell.append(el('b', 'is-empty', 'None recorded'));
+    cell.append(el('small', '', `${c.year} · UCDP`));
+    return cell;
+  }
+  cell.append(el('b', c.level === 'war' ? 'is-war' : '', c.level === 'war' ? 'War' : 'Armed conflict'));
+  cell.append(el('small', '', `${c.deaths.toLocaleString('en-US')} battle deaths · ${c.year}`));
+  cell.title = 'Battle-related deaths on this territory, from the Uppsala Conflict Data Program. 1,000+ in a year is a war.';
+  return cell;
 }

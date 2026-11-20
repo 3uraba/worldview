@@ -11,19 +11,28 @@ export const FIRST_YEAR = 1990;
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 
 /**
- * scale: 'sequential' metrics colour by quantile; 'diverging' metrics colour
- * around zero using the fixed breaks given.
- * tone: which ramp to use. 'size' = cyan (bigger is just bigger),
- * 'stress' = amber (higher is usually worse).
+ * breaks: fixed band edges (rates, where a value has a meaning of its own); without
+ * them the metric uses 8 quantile bands computed over every year.
+ * palette: 'size' = cyan (bigger is just bigger), 'stress' = amber (higher is usually
+ * worse), 'diverging' = red below zero / cyan above, 'inflation' = deflation + amber.
  */
 export const METRICS = [
-  { id: 'gdp', code: 'NY.GDP.MKTP.CD', label: 'GDP', short: 'GDP', unit: 'current US$', format: formatMoney, scale: 'sequential', tone: 'size' },
-  { id: 'gdpPerCapita', code: 'NY.GDP.PCAP.CD', label: 'GDP per capita', short: 'Per capita', unit: 'current US$', format: formatMoney, scale: 'sequential', tone: 'size' },
-  { id: 'growth', code: 'NY.GDP.MKTP.KD.ZG', label: 'GDP growth', short: 'Growth', unit: 'annual %', format: (v) => formatPercent(v, true), scale: 'diverging', breaks: [-4, -1.5, -0.25, 0.25, 2, 5] },
-  { id: 'inflation', code: 'FP.CPI.TOTL.ZG', label: 'Inflation', short: 'Inflation', unit: 'consumer prices, annual %', format: (v) => formatPercent(v, true), scale: 'sequential', tone: 'stress' },
-  { id: 'unemployment', code: 'SL.UEM.TOTL.ZS', label: 'Unemployment', short: 'Unemployment', unit: '% of labour force', format: (v) => formatPercent(v), scale: 'sequential', tone: 'stress' },
-  { id: 'population', code: 'SP.POP.TOTL', label: 'Population', short: 'Population', unit: 'people', format: formatCount, scale: 'sequential', tone: 'size' },
+  { id: 'gdp', code: 'NY.GDP.MKTP.CD', label: 'GDP', short: 'GDP', unit: 'current US$', format: formatMoney, palette: 'size' },
+  { id: 'gdpPerCapita', code: 'NY.GDP.PCAP.CD', label: 'GDP per capita', short: 'Per capita', unit: 'current US$', format: formatMoney, palette: 'size' },
+  { id: 'growth', code: 'NY.GDP.MKTP.KD.ZG', label: 'GDP growth', short: 'Growth', unit: 'annual %', format: (v) => formatPercent(v, true), palette: 'diverging', breaks: [-10, -5, -2, -0.5, 0.5, 2, 4, 7] },
+  { id: 'inflation', code: 'FP.CPI.TOTL.ZG', label: 'Inflation', short: 'Inflation', unit: 'consumer prices, annual %', format: (v) => formatPercent(v, true), palette: 'inflation', breaks: [0, 2, 4, 7, 12, 25, 50, 100] },
+  { id: 'unemployment', code: 'SL.UEM.TOTL.ZS', label: 'Unemployment', short: 'Unemployment', unit: '% of labour force', format: (v) => formatPercent(v), palette: 'stress', breaks: [3, 5, 7, 10, 15, 20, 30] },
+  { id: 'population', code: 'SP.POP.TOTL', label: 'Population', short: 'Population', unit: 'people', format: formatCount, palette: 'size' },
 ];
+
+/**
+ * Battle-related deaths (UCDP, via the World Bank), counted where the fighting happens.
+ * Not a colour metric: it drives the war overlay on top of whichever metric is shown.
+ */
+export const CONFLICT = { id: 'conflict', code: 'VC.BTL.DETH', label: 'Battle-related deaths' };
+/** UCDP's own definitions: 1,000+ battle deaths in a year is a war, 25+ an armed conflict. */
+export const WAR_DEATHS = 1000;
+export const CONFLICT_DEATHS = 25;
 
 /**
  * A country × year table for one metric.

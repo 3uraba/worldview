@@ -1,24 +1,59 @@
 /**
  * Choropleth colour scales. Ramps are tuned for the near-black globe: dark = low,
  * bright = high. Contrast against the surface rises monotonically along each ramp.
+ *
+ * Rate metrics (growth, inflation, unemployment) use fixed, human-meaningful breaks so
+ * a 14% inflation and a 139% inflation never share a colour, and extreme values land in
+ * an open-ended top band instead of stretching the scale. Size metrics (GDP, population)
+ * use quantiles over every year, which are robust to outliers by construction.
  */
-const RAMPS = {
-  size: ['#0e3a47', '#13586a', '#1a7a8f', '#22a0b5', '#4cc6d6', '#9ae8f0'],
-  stress: ['#47300e', '#6b4612', '#935f17', '#bd7c1d', '#e3a23a', '#f7cf86'],
-  // negative arm (bright = most negative) → neutral → positive arm
-  diverging: ['#f08a6e', '#c4614b', '#8a4638', '#3a3f47', '#2f6f7d', '#3ba4b8', '#7fe0ee'],
+const ANCHORS = {
+  size: ['#0c2f3b', '#13586a', '#1d86a0', '#3bb3cc', '#8fe6f2', '#e2fbff'],
+  stress: ['#3a2a10', '#6b4612', '#a5661a', '#d98a26', '#f2b04a', '#ffd98a', '#fff3d6'],
+  // bright = most negative → dark neutral
+  negative: ['#ff8a6b', '#d9644b', '#a8483a', '#6e3a34'],
+  // dark → bright = most positive
+  positive: ['#2a5f6d', '#2f8aa0', '#45b8cf', '#8fe6f2'],
 };
+const NEUTRAL = '#3a3f47';
+const DEFLATION = '#4f7f9c';
 export const NO_DATA_COLOR = '#1b222c';
+export const WAR_COLOR = '#ff4d3d';
+
+/** Sample `count` colours evenly along a multi-stop ramp. */
+export function rampOf(anchors, count) {
+  if (count === 1) return [anchors[anchors.length - 1]];
+  const rgb = anchors.map(hexToRgb);
+  return Array.from({ length: count }, (_, i) => {
+    const t = (i / (count - 1)) * (rgb.length - 1);
+    const lo = Math.floor(t);
+    const hi = Math.min(rgb.length - 1, lo + 1);
+    const f = t - lo;
+    return rgbToHex(rgb[lo].map((c, k) => c + (rgb[hi][k] - c) * f));
+  });
+}
+
+function paletteFor(metric, binCount) {
+  switch (metric.palette) {
+    case 'diverging': {
+      const arm = (binCount - 1) / 2;
+      return [...rampOf(ANCHORS.negative, arm), NEUTRAL, ...rampOf(ANCHORS.positive, arm)];
+    }
+    // Deflation gets its own cool colour; everything above zero climbs the stress ramp.
+    case 'inflation':
+      return [DEFLATION, ...rampOf(ANCHORS.stress, binCount - 1)];
+    default:
+      return rampOf(ANCHORS[metric.palette], binCount);
+  }
+}
 
 /**
  * Build a scale for one metric over the values currently loaded.
  * @returns {{ colorFor:(v:number|undefined)=>string, bins:Array<{color:string, from:number|null, to:number|null}> }}
  */
 export function buildScale(metric, values) {
-  const breaks = metric.scale === 'diverging'
-    ? metric.breaks
-    : quantileBreaks(values, RAMPS[metric.tone].length);
-  const colors = metric.scale === 'diverging' ? RAMPS.diverging : RAMPS[metric.tone];
+  const breaks = metric.breaks ?? quantileBreaks(values, metric.bins ?? 8);
+  const colors = paletteFor(metric, breaks.length + 1);
 
   const bins = colors.map((color, i) => ({
     color,
@@ -46,7 +81,8 @@ function quantileBreaks(values, binCount) {
     const high = Math.ceil(position);
     breaks.push(sorted[low] + (sorted[high] - sorted[low]) * (position - low));
   }
-  return breaks.map(niceRound);
+  // Rounding can merge neighbouring breaks on clumped data; keep them strictly increasing.
+  return [...new Set(breaks.map(niceRound))];
 }
 
 /** Round to 2 significant figures so legend labels read cleanly. */
@@ -54,4 +90,13 @@ function niceRound(value) {
   if (value === 0) return 0;
   const magnitude = 10 ** (Math.floor(Math.log10(Math.abs(value))) - 1);
   return Math.round(value / magnitude) * magnitude;
+}
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbToHex(rgb) {
+  return `#${rgb.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`;
 }

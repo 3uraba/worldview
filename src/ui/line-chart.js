@@ -25,7 +25,7 @@ export function lineChart(series, metric, { markYear = null } = {}) {
   const x1 = Math.max(...years);
   let y0 = Math.min(...values);
   let y1 = Math.max(...values);
-  if (metric.scale === 'diverging' || y0 < 0) {
+  if (metric.palette === 'diverging' || y0 < 0) {
     y0 = Math.min(y0, 0);
     y1 = Math.max(y1, 0);
   } else {
