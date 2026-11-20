@@ -6,6 +6,9 @@
   <title>WorldView</title>
   <meta name="description" content="A 3D globe of the world economy. Click any country to read its GDP, growth, inflation, unemployment and population, and compare two countries side by side." />
   <meta name="theme-color" content="#03060b" />
+  <!-- Borders download alongside the JS instead of after the renderer starts. -->
+  <link rel="preload" href="/data/countries.geojson" as="fetch" type="application/json" crossorigin />
+  <link rel="preconnect" href="https://api.worldbank.org" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Chakra+Petch:wght@500;600;700&display=swap" rel="stylesheet" />
