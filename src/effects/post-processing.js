@@ -70,6 +70,7 @@ export class PostProcessing {
 
   toggle() {
     this.scan.enabled = !this.scan.enabled;
+    this.viewer.scene.requestRender();
     return this.scan.enabled;
   }
 }

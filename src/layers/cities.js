@@ -69,7 +69,7 @@ export class CitiesLayer {
 
     this.#refreshSessions();
     setInterval(() => this.#refreshSessions(), 30_000);
-    scene.preRender.addEventListener(() => this.#animate());
+    viewer.renderLoop.onTick((now, loop) => this.#animate(now, loop));
   }
 
   get hubs() {
@@ -78,6 +78,7 @@ export class CitiesLayer {
 
   setArchive(archive) {
     this.archive = archive;
+    this.halosDirty = true;
   }
 
   /** Flash a hub: direction > 0 green, < 0 red, 0 neutral. */
@@ -86,34 +87,56 @@ export class CitiesLayer {
     if (!s) return;
     s.rippleStart = performance.now();
     s.rippleColor = direction > 0 ? UP : direction < 0 ? DOWN : HALO;
+    this.viewer.renderLoop.request();
   }
 
   #refreshSessions() {
     for (const [city, s] of this.state) s.open = sessionStatus(city.market.tz).open;
+    this.halosDirty = true;
   }
 
-  #animate() {
-    const now = performance.now();
-    const t = now / 1000;
+  /** @returns true when it changed something that needs drawing */
+  #animate(now, loop) {
+    const breathe = !this.archive && !loop.reducedMotion;
+    if (loop.reducedMotion !== this.lastReducedMotion) {
+      this.lastReducedMotion = loop.reducedMotion;
+      this.halosDirty = true;
+    }
+    // Halos breathe at the ambient rate; ripples (a price just moved) run every frame.
+    let changed = false;
+    if (loop.ambientDue || this.halosDirty) {
+      changed = this.halosDirty || (breathe && [...this.state.values()].some((s) => s.open));
+      this.halosDirty = false;
+      this.#stepHalos(now / 1000, breathe);
+    }
+    for (const s of this.state.values()) {
+      const progress = (now - s.rippleStart) / RIPPLE_MS;
+      const show = progress >= 0 && progress < 1;
+      if (!show && !s.ripple.show) continue;
+      changed = true;
+      s.ripple.show = show;
+      if (show) {
+        const eased = 1 - (1 - progress) ** 3;
+        s.ripple.pixelSize = 8 + eased * 46;
+        s.ripple.color = s.rippleColor.withAlpha(0.55 * (1 - progress));
+      }
+    }
+    return changed;
+  }
+
+  #stepHalos(t, breathe) {
     for (const s of this.state.values()) {
       if (this.archive) {
         s.halo.pixelSize = 13;
         s.halo.color = HALO.withAlpha(0.22);
       } else if (s.open) {
-        const breath = 0.5 + 0.5 * Math.sin(t * 2.2 + s.phase * 6);
+        // Reduced motion: hold the halo at its mid size instead of breathing.
+        const breath = breathe ? 0.5 + 0.5 * Math.sin(t * 2.2 + s.phase * 6) : 0.5;
         s.halo.pixelSize = 12 + breath * 12;
         s.halo.color = HALO.withAlpha(0.25 + breath * 0.3);
       } else {
         s.halo.pixelSize = 11;
         s.halo.color = HALO.withAlpha(0.16);
-      }
-
-      const progress = (now - s.rippleStart) / RIPPLE_MS;
-      s.ripple.show = progress >= 0 && progress < 1;
-      if (s.ripple.show) {
-        const eased = 1 - (1 - progress) ** 3;
-        s.ripple.pixelSize = 8 + eased * 46;
-        s.ripple.color = s.rippleColor.withAlpha(0.55 * (1 - progress));
       }
     }
   }

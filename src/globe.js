@@ -3,6 +3,7 @@
  */
 import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
+import { RenderLoop } from './render-loop.js';
 
 export const HOME_VIEW = { lon: 15, lat: 20, height: 22_000_000 };
 const MAX_ZOOM_METRES = 40_000_000;
@@ -53,6 +54,8 @@ export function createGlobe(containerId) {
     skyBox: false,
     msaaSamples: 4,
   });
+
+  viewer.renderLoop = new RenderLoop(viewer.scene);
 
   // If the Ion imagery can't load (bad token, no access), fall back to the bundled imagery.
   basemap.errorEvent.addEventListener((error) => {
