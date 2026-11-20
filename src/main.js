@@ -14,6 +14,7 @@ import { buildScale, dimColor } from './data/color-scales.js';
 import { fetchLatestRates, fetchYearRates, quote, currencyHome, FX_FIRST_YEAR } from './data/fx.js';
 import { fetchCommodities, priceAt, commoditiesAvailable } from './data/commodities.js';
 import { Timeline } from './data/timeline.js';
+import { QualityController } from './quality.js';
 import { Hud } from './ui/hud.js';
 import { MetricBar } from './ui/metric-bar.js';
 import { CountryCard } from './ui/country-card.js';
@@ -67,6 +68,21 @@ async function init() {
   const marker = new UserMarker(viewer);
   tiles.onVisibilityChange((visible) => marker.setSurface(visible));
   tiles.init();
+  const qualityToast = $('quality-toast');
+  let toastTimer = 0;
+  const quality = new QualityController(viewer, {
+    tiles,
+    onChange: (q) => {
+      if (!q.announce) return; // quiet at start-up; speaks on key presses and automatic step-downs
+      qualityToast.textContent = `Graphics: ${q.label}`;
+      qualityToast.title = q.reason;
+      qualityToast.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { qualityToast.hidden = true; }, 2200);
+    },
+  });
+  quality.announce = true;
+  if (import.meta.env.DEV) window.__quality = quality;
 
   boot('Loading borders…', 0.35);
   const countries = await new CountriesLayer(viewer).load(`${import.meta.env.BASE_URL}data/countries.geojson`);
@@ -531,6 +547,9 @@ async function init() {
         break;
       case 'x':
         effects.toggle();
+        break;
+      case 'q':
+        quality.cycle();
         break;
       case 'f':
         if (document.fullscreenElement) document.exitFullscreen();
