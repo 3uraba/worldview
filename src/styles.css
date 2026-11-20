@@ -59,8 +59,7 @@ kbd {
 }
 
 #globe { position: fixed; inset: 0; }
-.cesium-viewer-bottom { opacity: 0.45; left: auto !important; right: var(--gutter) !important; bottom: 4px !important; }
-.cesium-widget-credits { font-size: 9px !important; }
+.cesium-widget-credits { opacity: 0.45; left: auto !important; right: var(--gutter) !important; bottom: 4px !important; font-size: 9px !important; }
 
 /* Viewport corner brackets */
 .frame { position: fixed; inset: 10px; pointer-events: none; z-index: 1; }
