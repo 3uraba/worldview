@@ -30,8 +30,11 @@
     "vars": {
       "ALLOWED_ORIGINS": "*"
     }
+    // No KV here: `wrangler preview` doesn't auto-create namespaces, and previews have no
+    // ALPHAVANTAGE_KEY by default, so they never fetch commodities. The Worker falls back
+    // to the Cache API when FEED_CACHE is absent.
   }
-  // Optional: one global cache instead of per-datacentre. Create with
-  //   npx wrangler kv namespace create FEED_CACHE
-  // then add:  "kv_namespaces": [{ "binding": "FEED_CACHE", "id": "<id>" }]
+  // Persistent cache for upstream responses. Required on workers.dev, where the Cache API
+  // doesn't persist. No id: Wrangler creates the namespace on first deploy.
+  ,"kv_namespaces": [{ "binding": "FEED_CACHE" }]
 }
