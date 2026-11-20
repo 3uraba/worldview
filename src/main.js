@@ -298,26 +298,36 @@ async function init() {
   function selectCountry(country, { compare = false } = {}) {
     if (state.a && (compare || state.comparing) && country.iso3 !== state.a.iso3) setB(country);
     else setA(country);
+    refreshHover(); // the label's compare hint depends on the selection
   }
 
   // ── Pointer input
   const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
   const hoverLabel = $('hover-label');
-  let pendingMove = null;
+  let latestMove = null;
+  let hoverScheduled = false;
   let lastPointer = null;
   let idleSince = performance.now();
   const refreshHover = () => {
     if (lastPointer && !hoverLabel.hidden) handleHover(lastPointer);
   };
 
-  handler.setInputAction((movement) => {
+  // At most one hover update per frame, always for the latest pointer position.
+  const onMove = (movement) => {
     idleSince = performance.now();
-    if (!pendingMove) requestAnimationFrame(() => handleHover(pendingMove));
-    pendingMove = movement.endPosition.clone();
-  }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+    latestMove = movement.endPosition.clone();
+    if (hoverScheduled) return;
+    hoverScheduled = true;
+    requestAnimationFrame(() => {
+      hoverScheduled = false;
+      handleHover(latestMove);
+    });
+  };
+  // Cesium dispatches per modifier, so hovering with Shift held (to compare) needs its own registration.
+  handler.setInputAction(onMove, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+  handler.setInputAction(onMove, Cesium.ScreenSpaceEventType.MOUSE_MOVE, Cesium.KeyboardEventModifier.SHIFT);
 
   function handleHover(position) {
-    pendingMove = null;
     lastPointer = position;
     const city = cityLayer.pick(position);
     const point = pickLonLat(viewer, position);
