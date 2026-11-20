@@ -591,3 +591,13 @@ body.is-moving :is(.hud-brand, .hud-telemetry, .hud-hint, .metric-row, .timeline
 body.is-focus :is(.hud-brand, .hud-telemetry, .hud-hint, .metric-row, .timeline, .card, .epoch, .movers, .place-label) {
   opacity: 0; visibility: hidden;
 }
+
+/* "…" holds Range and Real/Nominal; a dot shows when either is on */
+.metric-options { display: inline-flex; gap: 6px; animation: peek-in 0.15s ease-out; }
+.metric-options[hidden] { display: none; }
+.metric-more { position: relative; padding: 6px 9px; letter-spacing: 0.08em; }
+.metric-more[aria-expanded="true"] { color: #fff; background: rgba(255, 255, 255, 0.14); }
+.metric-more.has-active::after {
+  content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 6px var(--accent);
+}
