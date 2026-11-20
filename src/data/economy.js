@@ -20,7 +20,7 @@ export const METRICS = [
   { id: 'gdp', code: 'NY.GDP.MKTP.CD', label: 'GDP', short: 'GDP', unit: 'current US$', format: formatMoney, scale: 'sequential', tone: 'size' },
   { id: 'gdpPerCapita', code: 'NY.GDP.PCAP.CD', label: 'GDP per capita', short: 'Per capita', unit: 'current US$', format: formatMoney, scale: 'sequential', tone: 'size' },
   { id: 'growth', code: 'NY.GDP.MKTP.KD.ZG', label: 'GDP growth', short: 'Growth', unit: 'annual %', format: (v) => formatPercent(v, true), scale: 'diverging', breaks: [-4, -1.5, -0.25, 0.25, 2, 5] },
-  { id: 'inflation', code: 'FP.CPI.TOTL.ZG', label: 'Inflation', short: 'Inflation', unit: 'consumer prices, annual %', format: (v) => formatPercent(v, true), scale: 'sequential', tone: 'stress' },
+  { id: 'inflation', code: 'FP.CPI.TOTL.ZG', label: 'Inflation', short: 'Inflation', unit: 'consumer prices, annual %', format: (v) => formatPercent(v, true), scale: 'sequential', tone: 'stress', tail: [25, 50, 100] },
   { id: 'unemployment', code: 'SL.UEM.TOTL.ZS', label: 'Unemployment', short: 'Unemployment', unit: '% of labour force', format: (v) => formatPercent(v), scale: 'sequential', tone: 'stress' },
   { id: 'population', code: 'SP.POP.TOTL', label: 'Population', short: 'Population', unit: 'people', format: formatCount, scale: 'sequential', tone: 'size' },
 ];

@@ -142,9 +142,8 @@ kbd {
   flex: 1; text-align: center; font-size: 9.5px; color: var(--ink-2);
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-/* ticks sit on bin boundaries: inset by half a bin (7 bins → 1/14, 6 bins → 1/12) */
-.legend-bins:has(.legend-bin:nth-child(7)) .legend-ticks { left: calc(100% / 14); right: calc(100% / 14); }
-.legend-bins:not(:has(.legend-bin:nth-child(7))) .legend-ticks { left: calc(100% / 12); right: calc(100% / 12); }
+/* ticks sit on bin boundaries: inset by half a bin (--bins is set by the legend) */
+.legend-ticks { left: calc(100% / (2 * var(--bins, 6))); right: calc(100% / (2 * var(--bins, 6))); }
 .legend-caption { display: flex; justify-content: center; flex-wrap: wrap; gap: 4px 12px; font-size: 10px; color: var(--ink-3); text-align: center; }
 .legend-nodata { display: inline-flex; align-items: center; gap: 5px; }
 .legend-nodata i { width: 10px; height: 6px; background: var(--c); border: 1px solid var(--line); }
