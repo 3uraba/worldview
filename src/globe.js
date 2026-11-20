@@ -53,6 +53,9 @@ export function createGlobe(containerId) {
     useBrowserRecommendedResolution: true,
     skyBox: false,
     msaaSamples: 4,
+    // The country fill is a translucent primitive; weighted-blended OIT would dull its colours
+    // compared with plain alpha blending, and nothing translucent here overlaps itself.
+    orderIndependentTranslucency: false,
   });
 
   viewer.renderLoop = new RenderLoop(viewer.scene);
