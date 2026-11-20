@@ -52,7 +52,8 @@ const active = (metric) => (state.realPrices && metric.realVariant) || metric;
 function boot(message, progress) {
   performance.mark(`boot:${message}`); // startup stages show up in DevTools' Performance panel
   $('boot-status').textContent = message;
-  $('boot-bar').style.width = `${progress * 100}%`;
+  $('boot-bar').parentElement.style.setProperty('--p', `${progress * 100}%`);
+  $('boot-pct').textContent = `${Math.round(progress * 100)}%`;
 }
 
 async function init() {
