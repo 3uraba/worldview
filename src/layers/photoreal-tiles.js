@@ -13,6 +13,16 @@ export class PhotorealTiles {
     this.tileset = null;
     this.listeners = new Set();
     this.suspended = false;
+    this.enabled = true; // false on the low quality level
+  }
+
+  setEnabled(enabled) {
+    this.enabled = enabled;
+    if (!enabled && this.tileset) {
+      this.#setVisible(false);
+      this.tileset.preloadWhenHidden = false;
+      this.tileset.trimLoadedTiles();
+    }
   }
 
   async init() {
@@ -65,7 +75,7 @@ export class PhotorealTiles {
   }
 
   #update() {
-    if (this.suspended) return;
+    if (this.suspended || !this.enabled) return;
     const altitude = this.viewer.camera.positionCartographic.height;
     this.tileset.preloadWhenHidden = altitude <= PRELOAD_BELOW_METRES;
     this.#setVisible(altitude <= SHOW_BELOW_METRES);
