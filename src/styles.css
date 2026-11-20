@@ -601,3 +601,15 @@ body.is-focus :is(.hud-brand, .hud-telemetry, .hud-hint, .metric-row, .timeline,
   content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%;
   background: var(--accent); box-shadow: 0 0 6px var(--accent);
 }
+
+/* The "…" pill: dots and (when open) Range and Real/Nominal inside one outline */
+.more-pill {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+  border: 1px solid var(--line); border-radius: 999px; background: rgba(10, 14, 20, 0.55);
+}
+.more-pill .metric-chip { border-color: transparent; background: none; }
+.more-pill .metric-chip[aria-pressed="true"] { background: rgba(95, 212, 255, 0.16); border-color: transparent; }
+.more-pill .metric-options { gap: 2px; }
+.metric-more { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; min-width: 0; }
+.metric-more svg { width: 16px; height: 16px; fill: currentColor; }
+.metric-more.has-active::after { top: 4px; right: 4px; }
