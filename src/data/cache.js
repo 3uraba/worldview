@@ -15,6 +15,16 @@ export function readCache(key, maxAgeMs) {
   }
 }
 
+/** The stored entry whatever its age, for when a refetch fails: {at, data} or null. */
+export function readCacheEntry(key) {
+  try {
+    const raw = localStorage.getItem(PREFIX + key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function writeCache(key, data) {
   try {
     localStorage.setItem(PREFIX + key, JSON.stringify({ at: Date.now(), data }));

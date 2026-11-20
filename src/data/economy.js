@@ -4,7 +4,7 @@
  * A compact copy is cached locally so repeat visits don't re-download ~2 MB.
  */
 import { formatMoney, formatPercent, formatCount } from '../ui/format.js';
-import { readCache, writeCache } from './cache.js';
+import { readCache, readCacheEntry, writeCache } from './cache.js';
 
 const API = 'https://api.worldbank.org/v2/country';
 export const FIRST_YEAR = 1990;
@@ -17,13 +17,21 @@ const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
  * 'stress' = amber (higher is usually worse).
  */
 export const METRICS = [
-  { id: 'gdp', code: 'NY.GDP.MKTP.CD', label: 'GDP', short: 'GDP', unit: 'current US$', format: formatMoney, scale: 'sequential', tone: 'size' },
-  { id: 'gdpPerCapita', code: 'NY.GDP.PCAP.CD', label: 'GDP per capita', short: 'Per capita', unit: 'current US$', format: formatMoney, scale: 'sequential', tone: 'size' },
+  { id: 'gdp', code: 'NY.GDP.MKTP.CD', label: 'GDP', short: 'GDP', unit: 'current US$', format: formatMoney, scale: 'sequential', tone: 'size', real: { code: 'NY.GDP.MKTP.KD', unit: 'constant 2015 US$' } },
+  { id: 'gdpPerCapita', code: 'NY.GDP.PCAP.CD', label: 'GDP per capita', short: 'Per capita', unit: 'current US$', format: formatMoney, scale: 'sequential', tone: 'size', real: { code: 'NY.GDP.PCAP.KD', unit: 'constant 2015 US$' } },
   { id: 'growth', code: 'NY.GDP.MKTP.KD.ZG', label: 'GDP growth', short: 'Growth', unit: 'annual %', format: (v) => formatPercent(v, true), scale: 'diverging', breaks: [-4, -1.5, -0.25, 0.25, 2, 5] },
-  { id: 'inflation', code: 'FP.CPI.TOTL.ZG', label: 'Inflation', short: 'Inflation', unit: 'consumer prices, annual %', format: (v) => formatPercent(v, true), scale: 'sequential', tone: 'stress' },
+  { id: 'inflation', code: 'FP.CPI.TOTL.ZG', label: 'Inflation', short: 'Inflation', unit: 'consumer prices, annual %', format: (v) => formatPercent(v, true), scale: 'sequential', tone: 'stress', tail: [25, 50, 100] },
   { id: 'unemployment', code: 'SL.UEM.TOTL.ZS', label: 'Unemployment', short: 'Unemployment', unit: '% of labour force', format: (v) => formatPercent(v), scale: 'sequential', tone: 'stress' },
   { id: 'population', code: 'SP.POP.TOTL', label: 'Population', short: 'Population', unit: 'people', format: formatCount, scale: 'sequential', tone: 'size' },
 ];
+
+// Constant-price twins of the money metrics, so rewinding shows real growth rather
+// than a cheaper dollar. Same tab, separate panel and colour scale.
+for (const metric of METRICS) {
+  if (metric.real) {
+    metric.realVariant = { ...metric, id: `${metric.id}Real`, code: metric.real.code, unit: metric.real.unit, label: `${metric.label}, real`, real: undefined };
+  }
+}
 
 /**
  * A country × year table for one metric.
@@ -81,22 +89,17 @@ export class Panel {
 export async function fetchPanel(metric, keep = () => true) {
   const cacheKey = `wb:panel:v2:${metric.code}`;
   let compact = readCache(cacheKey, CACHE_TTL_MS);
+  let cachedAt = null; // set when we fall back to an expired copy
   if (!compact) {
-    const thisYear = new Date().getUTCFullYear();
-    const url = `${API}/all/indicator/${metric.code}?format=json&per_page=20000&date=${FIRST_YEAR}:${thisYear}`;
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`World Bank returned ${response.status}`);
-    const payload = await response.json();
-    // Errors arrive as a 200 with a message object and no data array.
-    if (!Array.isArray(payload) || payload[0]?.message) {
-      throw new Error(payload?.[0]?.message?.[0]?.value || 'Unexpected World Bank response');
+    try {
+      compact = await downloadPanel(metric);
+      writeCache(cacheKey, compact);
+    } catch (error) {
+      const old = readCacheEntry(cacheKey);
+      if (!old?.data) throw error;
+      compact = old.data;
+      cachedAt = old.at;
     }
-    compact = {};
-    for (const row of payload[1] || []) {
-      if (row.value === null || !row.countryiso3code) continue;
-      (compact[row.countryiso3code] ||= {})[row.date] = row.value;
-    }
-    writeCache(cacheKey, compact);
   }
 
   const series = new Map();
@@ -104,5 +107,25 @@ export async function fetchPanel(metric, keep = () => true) {
     if (!keep(iso3)) continue;
     series.set(iso3, new Map(Object.entries(years).map(([year, value]) => [Number(year), value])));
   }
-  return new Panel(series);
+  const panel = new Panel(series);
+  panel.cachedAt = cachedAt;
+  return panel;
+}
+
+async function downloadPanel(metric) {
+  const thisYear = new Date().getUTCFullYear();
+  const url = `${API}/all/indicator/${metric.code}?format=json&per_page=20000&date=${FIRST_YEAR}:${thisYear}`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`World Bank returned ${response.status}`);
+  const payload = await response.json();
+  // Errors arrive as a 200 with a message object and no data array.
+  if (!Array.isArray(payload) || payload[0]?.message) {
+    throw new Error(payload?.[0]?.message?.[0]?.value || 'Unexpected World Bank response');
+  }
+  const compact = {};
+  for (const row of payload[1] || []) {
+    if (row.value === null || !row.countryiso3code) continue;
+    (compact[row.countryiso3code] ||= {})[row.date] = row.value;
+  }
+  return compact;
 }
