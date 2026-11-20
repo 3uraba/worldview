@@ -22,6 +22,7 @@ import { CountryCard } from './ui/country-card.js';
 import { HubCard } from './ui/hub-card.js';
 import { TimelineBar } from './ui/timeline-bar.js';
 import { escapeHtml } from './ui/dom.js';
+import { ordinal } from './ui/format.js';
 import cities from './data/cities.json';
 
 const $ = (id) => document.getElementById(id);
@@ -155,47 +156,44 @@ async function init() {
 
   const realToggle = document.createElement('button');
   realToggle.type = 'button';
-  realToggle.className = 'real-toggle';
+  realToggle.className = 'metric-chip';
   realToggle.title = 'Adjust for US dollar inflation (constant 2015 US$), so rewinding shows real growth';
-  // Level or change over N years, beside the nominal/real switch.
-  const viewToggle = document.createElement('div');
-  viewToggle.className = 'view-toggle';
-  viewToggle.setAttribute('role', 'group');
-  viewToggle.setAttribute('aria-label', 'Show level or change');
-  const viewButtons = [null, ...SPANS].map((span) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = span ? `Δ ${span}y` : 'Level';
-    button.title = span ? `Change over ${span} years, between two reported years` : 'Value in the year shown';
-    button.addEventListener('click', () => {
-      state.span = span;
-      renderViewToggle();
-      recolor();
-      refreshHover();
-    });
-    viewToggle.append(button);
-    return [span, button];
-  });
-  // A span that would start before the data does (1990) has nothing to show, so it's disabled.
-  const renderViewToggle = () => {
+  // One Range button cycles level → 5y → 10y → 20y → level (D on the keyboard). Spans that would
+  // start before the data does (1990) are skipped.
+  const viewButton = document.createElement('button');
+  viewButton.type = 'button';
+  viewButton.className = 'metric-chip view-cycle';
+  const allowedSpans = () => {
     const end = timeline.year ?? LAST_YEAR;
-    if (state.span && end - state.span < FIRST_YEAR) state.span = null;
-    for (const [span, button] of viewButtons) {
-      button.setAttribute('aria-pressed', String(span === state.span));
-      button.disabled = Boolean(span) && end - span < FIRST_YEAR;
-      if (button.disabled) button.title = `Needs data from ${end - span}; the series start in ${FIRST_YEAR}`;
-      else button.title = span ? `Change over ${span} years, between two reported years` : 'Value in the year shown';
-    }
+    return SPANS.filter((span) => end - span >= FIRST_YEAR);
+  };
+  const cycleView = () => {
+    const order = [null, ...allowedSpans()];
+    state.span = order[(order.indexOf(state.span) + 1) % order.length];
+    renderViewToggle();
+    recolor();
+    refreshHover();
+  };
+  viewButton.addEventListener('click', cycleView);
+  const renderViewToggle = () => {
+    if (state.span && !allowedSpans().includes(state.span)) state.span = null;
+    viewButton.textContent = state.span ? `Range ${state.span}y` : 'Range';
+    viewButton.setAttribute('aria-pressed', String(Boolean(state.span)));
+    const next = [null, ...allowedSpans()][([null, ...allowedSpans()].indexOf(state.span) + 1) % (allowedSpans().length + 1)];
+    viewButton.title = `${state.span ? `Change over ${state.span} years` : 'Showing levels'} · click for ${next ? `${next}-year change` : 'levels'} (D)`;
+    viewButton.setAttribute('aria-label', viewButton.title);
   };
   renderViewToggle();
-  const optionsRow = document.createElement('div');
-  optionsRow.className = 'metric-options';
-  optionsRow.append(viewToggle, realToggle);
-  $('metric-tabs').after(optionsRow);
+  // Tabs and the two chips share one row.
+  const metricRow = document.createElement('div');
+  metricRow.className = 'metric-row';
+  $('metric-tabs').before(metricRow);
+  metricRow.append($('metric-tabs'), viewButton, realToggle);
   const renderRealToggle = () => {
     realToggle.hidden = !state.metric.real;
-    realToggle.textContent = state.realPrices ? 'Real · 2015 US$' : 'Nominal · current US$';
+    realToggle.textContent = state.realPrices ? 'Real' : 'Nominal';
     realToggle.setAttribute('aria-pressed', String(state.realPrices));
+    realToggle.setAttribute('aria-label', state.realPrices ? 'Real prices (constant 2015 US$) on' : 'Real prices off: current US$');
   };
   realToggle.addEventListener('click', () => {
     state.realPrices = !state.realPrices;
@@ -511,6 +509,62 @@ async function init() {
     writeSharedView();
   }
 
+  // ── Peek: a click on a country first shows a small chip (name, value, year, rank); clicking
+  // it or pressing Enter opens the full card. With a card already open, clicks go straight to it.
+  const peekEl = $('peek');
+  state.peek = null;
+  function showPeek(country, position) {
+    state.peek = country;
+    countries.setSelected('a', country.iso3);
+    const metric = active(state.metric);
+    let value = 'No data';
+    let detail = '';
+    if (state.span) {
+      const change = changeView(metric)?.snapshot.get(country.iso3);
+      if (change) {
+        value = formatChange(metric, change.value);
+        detail = `${change.fromYear}→${change.toYear}`;
+      }
+    } else {
+      const entry = snapshotFor(metric, timeline.year);
+      const point = entry?.snapshot.get(country.iso3);
+      if (point) {
+        value = `${metric.format(point.value)} <em>${point.year}</em>`;
+        const rank = entry.ranks.get(country.iso3);
+        detail = rank ? `${ordinal(rank)} of ${entry.ranks.size}` : '';
+      }
+    }
+    peekEl.innerHTML = `<b>${escapeHtml(country.name)}</b><span>${escapeHtml(state.span ? `${metric.label} change` : metric.label)}: ${value}</span>`
+      + `<small>${detail ? `${escapeHtml(detail)} · ` : ''}Open ›</small>`;
+    peekEl.setAttribute('aria-label', `${country.name}: open the full card`);
+    peekEl.hidden = false;
+    const x = Math.min(position.x + 14, window.innerWidth - peekEl.offsetWidth - 12);
+    const y = Math.min(position.y + 14, window.innerHeight - peekEl.offsetHeight - 12);
+    peekEl.style.setProperty('--x', `${Math.max(12, x)}px`);
+    peekEl.style.setProperty('--y', `${Math.max(12, y)}px`);
+  }
+  function hidePeek() {
+    if (!state.peek) return;
+    if (!state.a) countries.setSelected('a', null);
+    state.peek = null;
+    peekEl.hidden = true;
+  }
+  function openPeek() {
+    const country = state.peek;
+    if (!country) return;
+    hidePeek();
+    setA(country);
+  }
+  peekEl.addEventListener('click', openPeek);
+  peekEl.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      openPeek();
+    }
+  });
+  // The chip sits at a screen position, so it goes away once the globe moves under it.
+  viewer.camera.moveStart.addEventListener(() => hidePeek());
+
   function selectCountry(country, { compare = false } = {}) {
     if (state.a && (compare || state.comparing) && country.iso3 !== state.a.iso3) setB(country);
     else setA(country);
@@ -625,7 +679,11 @@ async function init() {
     if (tiles.visible) return;
     const point = pickLonLat(viewer, click.position);
     const country = point && countries.countryAt(point.lon, point.lat);
-    if (country) selectCountry(country, { compare });
+    if (country && !compare && !state.comparing && !state.a) showPeek(country, click.position);
+    else if (country) {
+      hidePeek();
+      selectCountry(country, { compare });
+    } else if (state.peek) hidePeek();
     else if (state.comparing) {
       state.comparing = false;
       renderCard();
@@ -649,6 +707,29 @@ async function init() {
   for (const type of ['WHEEL', 'LEFT_DOWN', 'RIGHT_DOWN', 'MIDDLE_DOWN', 'PINCH_START']) {
     handler.setInputAction(() => { idleSince = performance.now(); }, Cesium.ScreenSpaceEventType[type]);
   }
+  // ── Fade the panels while the globe is dragged, pinched or zoomed, so the view is clear;
+  // they come back once input stops. The legend stays, since it explains the colours.
+  let pressAt = null;
+  let fadeTimer = 0;
+  const fadePanels = (on, delay = 0) => {
+    clearTimeout(fadeTimer);
+    if (on) document.body.classList.add('is-moving');
+    else fadeTimer = setTimeout(() => document.body.classList.remove('is-moving'), delay);
+  };
+  viewer.canvas.addEventListener('pointerdown', (event) => { pressAt = { x: event.clientX, y: event.clientY }; });
+  viewer.canvas.addEventListener('pointermove', (event) => {
+    // A click isn't a drag: only fade once the pointer has moved a few pixels while pressed.
+    if (pressAt && event.buttons && Math.hypot(event.clientX - pressAt.x, event.clientY - pressAt.y) > 4) fadePanels(true);
+  });
+  window.addEventListener('pointerup', () => {
+    pressAt = null;
+    fadePanels(false);
+  });
+  viewer.canvas.addEventListener('wheel', () => {
+    fadePanels(true);
+    fadePanels(false, 250);
+  }, { passive: true });
+
   const clearHover = () => {
     pointerInside = false;
     lastPointer = null;
@@ -729,8 +810,14 @@ async function init() {
     idleSince = performance.now();
     const key = event.key.toLowerCase();
 
+    if (key === 'enter' && state.peek && event.target === document.body) {
+      openPeek();
+      return;
+    }
     if (key === 'escape') {
-      if (!help.hidden) toggleHelp(false);
+      if (document.body.classList.contains('is-focus')) document.body.classList.remove('is-focus');
+      else if (state.peek) hidePeek();
+      else if (!help.hidden) toggleHelp(false);
       else if (state.comparing) { state.comparing = false; renderCard(); }
       else if (state.b) setB(null);
       else if (!cardRoot.hidden) closeCard();
@@ -773,6 +860,12 @@ async function init() {
         break;
       case 'x':
         effects.toggle();
+        break;
+      case 'd':
+        cycleView();
+        break;
+      case '.':
+        document.body.classList.toggle('is-focus');
         break;
       case 'q':
         quality.cycle();
