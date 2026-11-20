@@ -74,3 +74,28 @@ test('fx proxies to Frankfurter and rejects odd paths', async () => {
   assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*');
   assert.equal((await get('/api/fx/a%2F..%2Fsecret')).status, 400);
 });
+
+test('quota error stops the refresh run after the first call', async () => {
+  responder = () => ({ Information: 'Our standard API rate limit is 25 requests per day.' });
+  const body = await (await get('/api/commodities')).json();
+  assert.equal(calls.length, 1, 'only one upstream call is spent once the quota error is seen');
+  assert.equal(body.items.length, 0);
+  const again = await get('/api/commodities');
+  await again.json();
+  assert.equal(calls.length, 1, 'failures are backed off, not retried per request');
+});
+
+test('concurrent first requests share one refresh', async () => {
+  const e = env();
+  await Promise.all([get('/api/commodities', e), get('/api/commodities', e), get('/api/commodities', e)]);
+  assert.equal(calls.length, 13);
+});
+
+test('health reports per-series state without leaking the key', async () => {
+  responder = () => ({ Note: 'bad call apikey=SECRET123' });
+  await get('/api/commodities');
+  const h = await (await get('/api/health')).json();
+  assert.equal(h.commodities, true);
+  assert.match(h.series['WTI:monthly'], /^failed/);
+  assert.ok(!JSON.stringify(h).includes('SECRET123'));
+});
