@@ -14,8 +14,8 @@ const FILL_ALPHA = 0.66;
 // Hover raises opacity only slightly and never tints, so the hovered colour still matches the legend.
 const HOVER_ALPHA = 0.8;
 // War hatching: red stripes of roughly the same width on every country.
-const WAR_STRIPE = Cesium.Color.fromCssColorString('#ff4d3d').withAlpha(0.7);
-const WAR_STRIPES_PER_DEGREE = 0.9;
+const WAR_STRIPE = Cesium.Color.fromCssColorString('#ff4d3d').withAlpha(0.42);
+const WAR_STRIPES_PER_DEGREE = 2.2;
 // Fill fades out as the camera descends so city-level imagery stays readable.
 const FADE_START_METRES = 2_500_000;
 const FADE_END_METRES = 300_000;
@@ -223,7 +223,7 @@ export class CountriesLayer {
 
 function warPrimitive(country) {
   const [west, south, east, north] = country.frameBox;
-  const repeat = Cesium.Math.clamp(Math.max(east - west, north - south) * WAR_STRIPES_PER_DEGREE, 3, 60);
+  const repeat = Cesium.Math.clamp(Math.max(east - west, north - south) * WAR_STRIPES_PER_DEGREE, 6, 160);
   return new Cesium.GroundPrimitive({
     geometryInstances: country.polygons.map(({ rings }) => new Cesium.GeometryInstance({
       geometry: new Cesium.PolygonGeometry({
