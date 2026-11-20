@@ -99,3 +99,21 @@ test('health reports per-series state without leaking the key', async () => {
   assert.match(h.series['WTI:monthly'], /^failed/);
   assert.ok(!JSON.stringify(h).includes('SECRET123'));
 });
+
+test('health never repeats the key from Alpha Vantage message text', async () => {
+  const e = { ...env(), ALPHAVANTAGE_KEY: 'TESTKEY12345' };
+  responder = () => ({ Information: 'We have detected your API key as TESTKEY12345 and our standard API rate limit is 25 requests per day.' });
+  await get('/api/commodities', e);
+  const h = await (await get('/api/health', e)).json();
+  assert.equal(h.series['WTI:monthly'].replace(/^failed \d+ min ago: /, ''), 'daily quota reached');
+  assert.ok(!JSON.stringify(h).includes('TESTKEY12345'));
+  const stored = JSON.stringify([...memory.values()]);
+  assert.ok(!stored.includes('TESTKEY12345'), 'the key is not stored either');
+});
+
+test('scrub removes the key in every form', async () => {
+  const { scrub } = await import('../src/index.js');
+  assert.equal(scrub('url apikey=ABCDEFGH12&x=1', 'ABCDEFGH12'), 'url apikey=…&x=1');
+  assert.equal(scrub('detected your API key as ABCDEFGH12 and', ''), 'detected your API key as … and');
+  assert.equal(scrub('raw ABCDEFGH12 here', 'ABCDEFGH12'), 'raw … here');
+});
