@@ -192,7 +192,11 @@ export class CameraDirector {
   #fly(options) {
     this.camera.cancelFlight();
     this.flying = true;
-    this.onFlightStart?.();
+    // Rectangles (framing a country) are always long flights; points report their distance.
+    const distance = options.destination instanceof Cesium.Cartesian3
+      ? Cesium.Cartesian3.distance(this.camera.position, options.destination)
+      : Infinity;
+    this.onFlightStart?.({ distance });
     const done = () => {
       this.flying = false;
       this.onFlightEnd?.();

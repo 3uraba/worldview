@@ -28,6 +28,8 @@ const $ = (id) => document.getElementById(id);
 const IDLE_SPIN_AFTER_MS = 45_000;
 // In 'latest reported' mode, figures this many years behind the newest one are dimmed.
 const STALE_AFTER_YEARS = 2;
+const SHORT_FLIGHT_METRES = 60_000;
+const PLACE_CITY_RADIUS_KM = 40;
 const FX_POLL_MS = 15 * 60 * 1000;
 const COMMODITY_POLL_MS = 10 * 60 * 1000;
 
@@ -98,7 +100,9 @@ async function init() {
   const effects = new PostProcessing(viewer);
   const tiles = new PhotorealTiles(viewer);
   const director = new CameraDirector(viewer, {
-    onFlightStart: () => tiles.suspend(),
+    // Long flights drop the tiles so they don't stream for every city passed over; short hops
+    // (M back to a nearby marker) keep them.
+    onFlightStart: ({ distance }) => { if (distance > SHORT_FLIGHT_METRES) tiles.suspend(); },
     onFlightEnd: () => tiles.resume(),
   });
   const hud = new Hud(viewer);
@@ -542,6 +546,14 @@ async function init() {
 
   function handleHover(position) {
     lastPointer = position;
+    if (tiles.visible) {
+      // Down on the tiles the place label at the top names the view; no hover labels.
+      hoverLabel.hidden = true;
+      countries.setHovered(null);
+      viewer.canvas.style.cursor = '';
+      hud.setCursor(pickLonLat(viewer, position));
+      return;
+    }
     const city = cityLayer.pick(position);
     const point = pickLonLat(viewer, position);
     hud.setCursor(point);
@@ -588,6 +600,8 @@ async function init() {
       else director.focus(city.lon, city.lat, city.zoom);
       return;
     }
+    // On the photoreal tiles the globe is a street map, not a choropleth: no country cards.
+    if (tiles.visible) return;
     const point = pickLonLat(viewer, click.position);
     const country = point && countries.countryAt(point.lon, point.lat);
     if (country) selectCountry(country, { compare });
@@ -623,6 +637,37 @@ async function init() {
     viewer.canvas.style.cursor = '';
   };
   viewer.canvas.addEventListener('pointerleave', clearHover);
+
+  // ── Place label: on the photoreal tiles, name what the centre of the view is looking at.
+  // Only names the app already has: one of its cities within PLACE_CITY_RADIUS_KM, else the country.
+  const placeLabel = $('place-label');
+  const updatePlace = () => {
+    if (!tiles.visible) {
+      placeLabel.hidden = true;
+      return;
+    }
+    const centre = new Cesium.Cartesian2(viewer.canvas.clientWidth / 2, viewer.canvas.clientHeight / 2);
+    const point = pickLonLat(viewer, centre);
+    const city = point && nearestCity(point, PLACE_CITY_RADIUS_KM);
+    const country = city ? countries.countryAt(city.lon, city.lat) : point && countries.countryAt(point.lon, point.lat);
+    const name = city ? [city.name, country?.name].filter(Boolean).join(', ') : country?.name;
+    placeLabel.hidden = !name;
+    if (name && placeLabel.textContent !== name) placeLabel.textContent = name;
+  };
+  // At most four checks a second while the camera moves, plus one after it stops.
+  let lastPlaceCheck = 0;
+  let placeTimer = 0;
+  viewer.scene.postRender.addEventListener(() => {
+    const wait = 250 - (performance.now() - lastPlaceCheck);
+    clearTimeout(placeTimer);
+    if (wait > 0) {
+      placeTimer = setTimeout(() => { lastPlaceCheck = performance.now(); updatePlace(); }, wait);
+      return;
+    }
+    lastPlaceCheck = performance.now();
+    updatePlace();
+  });
+  tiles.onVisibilityChange(() => updatePlace());
   // Switching window or tab can skip pointerleave entirely.
   window.addEventListener('blur', clearHover);
   document.addEventListener('visibilitychange', () => { if (document.hidden) clearHover(); });
@@ -740,6 +785,24 @@ async function init() {
   setTimeout(() => $('boot').remove(), 1300);
 
   if (import.meta.env.MODE !== 'production') window.__worldview = { viewer, countries, cityLayer, state, timeline };
+}
+
+/** The app's nearest known city to a point, if within maxKm. */
+function nearestCity({ lon, lat }, maxKm) {
+  const toRad = Math.PI / 180;
+  let best = null;
+  let bestKm = maxKm;
+  for (const city of cities) {
+    const dLat = (city.lat - lat) * toRad;
+    const dLon = (city.lon - lon) * toRad;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat * toRad) * Math.cos(city.lat * toRad) * Math.sin(dLon / 2) ** 2;
+    const km = 12_742 * Math.asin(Math.sqrt(a));
+    if (km < bestKm) {
+      best = city;
+      bestKm = km;
+    }
+  }
+  return best;
 }
 
 function padBox([west, south, east, north]) {

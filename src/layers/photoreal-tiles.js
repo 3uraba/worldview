@@ -5,7 +5,8 @@ import * as Cesium from 'cesium';
 
 const GOOGLE_TILES_ASSET_ID = 2275207;
 const PRELOAD_BELOW_METRES = 30_000;
-const SHOW_BELOW_METRES = 2_500;
+// City fly-ins stop at 10 km, so the tiles show from just above that.
+const SHOW_BELOW_METRES = 12_000;
 
 export class PhotorealTiles {
   constructor(viewer) {
@@ -72,6 +73,9 @@ export class PhotorealTiles {
 
   resume() {
     this.suspended = false;
+    // With render-on-demand nothing draws once the camera stops, so ask for a frame to
+    // re-check altitude and bring the tiles in where the flight ended.
+    this.viewer.scene.requestRender();
   }
 
   #update() {
