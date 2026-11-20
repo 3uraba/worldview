@@ -20,6 +20,7 @@ export class CountryCard {
     this.handlers = handlers;
     this.previous = new Map();
     this.previousIds = '';
+    this.folds = { fx: false, chart: true }; // which collapsible sections are open; kept across re-renders
   }
 
   /**
@@ -87,11 +88,12 @@ export class CountryCard {
     for (const [slot, country] of countries.map((c, i) => [i ? 'b' : 'a', c])) {
       fxRow.append(this.#currencyCell(slot, country, s, formats));
     }
-    table.append(fxRow);
+    const fxTable = el('div', 'card-metrics');
+    fxTable.append(fxRow);
+    const fx = this.#fold('fx', 'Currency', fxTable);
 
     // History chart, with the timeline's year marked
     const chart = el('div', 'card-chart');
-    chart.append(el('div', 'card-chart-title', `${metric.label} · ${metric.unit}`));
     const panel = s.panels.get(metric.id);
     const series = countries.map((c, i) => ({ name: c.name, slot: i ? 'b' : 'a', points: panel?.history(c.iso3) ?? [] }));
     if (!panel) chart.append(el('div', 'card-chart-empty', 'Loading history…'));
@@ -112,12 +114,24 @@ export class CountryCard {
       actions.append(compare);
     }
 
-    root.append(header, epoch, table, chart, actions);
+    root.append(header, epoch, table, fx, this.#fold('chart', `History · ${metric.label} · ${metric.unit}`, chart), actions);
 
     // Count from the previous figures only when the same countries are still shown.
     const ids = countries.map((c) => c.iso3).join('|');
     this.previous = tweenAll(root, ids === this.previousIds ? this.previous : new Map(), formats);
     this.previousIds = ids;
+  }
+
+  /** A collapsible section whose open/closed state survives re-renders. */
+  #fold(key, title, content) {
+    const details = document.createElement('details');
+    details.className = 'card-fold';
+    details.open = this.folds[key];
+    const summary = document.createElement('summary');
+    summary.textContent = title;
+    details.append(summary, content);
+    details.addEventListener('toggle', () => { this.folds[key] = details.open; });
+    return details;
   }
 
   #currencyCell(slot, country, s, formats) {
