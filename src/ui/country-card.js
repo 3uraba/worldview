@@ -54,7 +54,7 @@ export class CountryCard {
 
     // Metrics
     const table = el('div', 'card-metrics');
-    for (const m of METRICS) {
+    for (const m of s.metrics ?? METRICS) {
       const row = el('div', `card-row${m.id === metric.id ? ' is-active' : ''}`);
       row.append(el('div', 'card-label', m.label));
       for (const [slot, country] of countries.map((c, i) => [i ? 'b' : 'a', c])) {

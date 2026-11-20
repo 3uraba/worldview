@@ -4,7 +4,8 @@ import { Panel } from '../src/data/economy.js';
 import { currencyOf, quote } from '../src/data/fx.js';
 import { priceAt } from '../src/data/commodities.js';
 import { sessionStatus } from '../src/data/sessions.js';
-import { buildScale, NO_DATA_COLOR } from '../src/data/color-scales.js';
+import { buildScale, dimColor, NO_DATA_COLOR } from '../src/data/color-scales.js';
+import { fetchPanel, METRICS } from '../src/data/economy.js';
 
 const panel = new Panel(new Map([
   ['AAA', new Map([[1990, 1], [2000, 5], [2020, 9]])],
@@ -77,4 +78,41 @@ test('color scale: quantile bins, diverging breaks, no-data colour', () => {
   assert.equal(scale.colorFor(undefined), NO_DATA_COLOR);
   const growth = buildScale({ scale: 'diverging', breaks: [-4, -1.5, -0.25, 0.25, 2, 5] }, []);
   assert.equal(growth.colorFor(0), growth.bins[3].color, 'zero sits in the neutral middle bin');
+});
+
+test('color scale: long-tail metrics get extra bins above the top quantile', () => {
+  const values = [...Array.from({ length: 90 }, (_, i) => i / 10), 14, 35, 140, 220];
+  const metric = { scale: 'sequential', tone: 'stress', tail: [25, 50, 100] };
+  const { colorFor, bins } = buildScale(metric, values);
+  assert.equal(bins.length, 9);
+  assert.deepEqual(bins.slice(-3).map((b) => b.from), [25, 50, 100]);
+  assert.notEqual(colorFor(14), colorFor(140));
+  assert.notEqual(colorFor(35), colorFor(220));
+  // Cut points above the data's maximum add no empty bins.
+  assert.equal(buildScale(metric, [1, 2, 3, 4, 5, 6, 7, 30]).bins.length, 7);
+});
+
+test('dimColor fades toward the no-data grey', () => {
+  assert.equal(dimColor('#f7cf86', 0), '#f7cf86');
+  assert.equal(dimColor('#f7cf86', 1), NO_DATA_COLOR);
+});
+
+test('fetchPanel falls back to an expired cached copy when the World Bank fails', async () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const metric = METRICS.find((m) => m.id === 'inflation');
+  const savedAt = Date.now() - 3 * 24 * 3600 * 1000;
+  store.set(`worldview:wb:panel:v2:${metric.code}`, JSON.stringify({ at: savedAt, data: { SDN: { 2022: 138.8 } } }));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error('offline'); };
+  try {
+    const result = await fetchPanel(metric);
+    assert.deepEqual(result.get('SDN'), { value: 138.8, year: 2022 });
+    assert.equal(result.cachedAt, savedAt);
+    store.clear();
+    await assert.rejects(fetchPanel(metric), /offline/);
+  } finally {
+    globalThis.fetch = realFetch;
+    delete globalThis.localStorage;
+  }
 });

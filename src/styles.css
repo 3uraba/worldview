@@ -134,6 +134,15 @@ kbd {
 }
 .metric-tab:focus-visible, .btn:focus-visible, .icon-btn:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.5); outline-offset: 2px; }
 
+.real-toggle {
+  padding: 4px 11px; border: 1px solid var(--line); border-radius: 999px; background: rgba(10, 14, 20, 0.55); cursor: pointer;
+  font: 500 11px/1.2 var(--sans); color: rgba(235, 245, 255, 0.7); white-space: nowrap;
+}
+.real-toggle:hover { color: #fff; }
+.real-toggle[aria-pressed="true"] { color: #fff; border-color: rgba(76, 198, 214, 0.6); }
+.real-toggle[hidden] { display: none; }
+.real-toggle:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.5); outline-offset: 2px; }
+.legend-cached { color: #e3a23a; }
 .legend { width: min(460px, 100%); }
 .legend-bins { position: relative; display: flex; gap: 2px; height: 6px; margin-bottom: 18px; }
 .legend-bin { flex: 1; background: var(--c); border-radius: 1px; }
