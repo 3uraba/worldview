@@ -6,7 +6,7 @@ import { formatLatLon } from '../ui/format.js';
 
 const COLOR = Cesium.Color.fromCssColorString('#ffcf7a');
 // Hovered: the app's blue, so it's clear a click will fly there. Only the dot is clickable.
-const HOVER_COLOR = Cesium.Color.fromCssColorString('#5fd4ff');
+const HOVER_COLOR = Cesium.Color.fromCssColorString('#b3ecff');
 const HIT_RADIUS_PX = 9;
 
 export class UserMarker {
