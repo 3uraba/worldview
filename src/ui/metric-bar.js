@@ -34,6 +34,7 @@ export class MetricBar {
 
   setLegend(metric, scale, { when, count }) {
     this.binsEl.replaceChildren();
+    this.binsEl.style.setProperty('--bins', scale.bins.length);
     for (const bin of scale.bins) {
       const swatch = document.createElement('div');
       swatch.className = 'legend-bin';

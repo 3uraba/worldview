@@ -307,20 +307,22 @@ async function init() {
   let latestMove = null;
   let hoverScheduled = false;
   let lastPointer = null;
+  let pointerInside = false; // a frame-delayed hover must not reopen the label after the pointer has left
   let idleSince = performance.now();
   const refreshHover = () => {
-    if (lastPointer && !hoverLabel.hidden) handleHover(lastPointer);
+    if (pointerInside && lastPointer && !hoverLabel.hidden) handleHover(lastPointer);
   };
 
   // At most one hover update per frame, always for the latest pointer position.
   const onMove = (movement) => {
     idleSince = performance.now();
+    pointerInside = true;
     latestMove = movement.endPosition.clone();
     if (hoverScheduled) return;
     hoverScheduled = true;
     requestAnimationFrame(() => {
       hoverScheduled = false;
-      handleHover(latestMove);
+      if (pointerInside) handleHover(latestMove);
     });
   };
   // Cesium dispatches per modifier, so hovering with Shift held (to compare) needs its own registration.
@@ -389,11 +391,18 @@ async function init() {
   for (const type of ['WHEEL', 'LEFT_DOWN', 'RIGHT_DOWN', 'MIDDLE_DOWN', 'PINCH_START']) {
     handler.setInputAction(() => { idleSince = performance.now(); }, Cesium.ScreenSpaceEventType[type]);
   }
-  viewer.canvas.addEventListener('pointerleave', () => {
+  const clearHover = () => {
+    pointerInside = false;
+    lastPointer = null;
     hoverLabel.hidden = true;
     countries.setHovered(null);
     hud.setCursor(null);
-  });
+    viewer.canvas.style.cursor = '';
+  };
+  viewer.canvas.addEventListener('pointerleave', clearHover);
+  // Switching window or tab can skip pointerleave entirely.
+  window.addEventListener('blur', clearHover);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) clearHover(); });
 
   // Slow orbit when nobody is touching the globe.
   let lastFrame = performance.now();
