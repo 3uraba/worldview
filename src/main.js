@@ -193,7 +193,7 @@ async function init() {
   moreButton.type = 'button';
   moreButton.className = 'metric-chip metric-more';
   // Three dots drawn as an icon so they sit on the button's centre line (a typed … sits on the baseline).
-  moreButton.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg>';
+  moreButton.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="3" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="8" cy="13" r="1.5"/></svg>';
   moreButton.setAttribute('aria-label', 'More options: range and real prices');
   moreButton.setAttribute('aria-expanded', 'false');
   const moreGroup = document.createElement('span');
