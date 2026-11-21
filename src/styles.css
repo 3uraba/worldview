@@ -475,7 +475,7 @@ i.slot-b { background: var(--slot-b); }
 }
 .quality-toast[hidden] { display: none; }
 
-/* ── Level / change switch and biggest movers */
+/* ── Level / change switch */
 .metric-options { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
 .view-toggle { display: inline-flex; padding: 2px; border: 1px solid var(--line); border-radius: 999px; background: rgba(10, 14, 20, 0.55); }
 .view-toggle button {
@@ -485,11 +485,6 @@ i.slot-b { background: var(--slot-b); }
 .view-toggle button:hover { color: #fff; }
 .view-toggle button[aria-pressed="true"] { color: #fff; background: rgba(255, 255, 255, 0.14); }
 .view-toggle button:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.5); outline-offset: 1px; }
-.movers { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin-top: 6px; font-size: 10.5px; color: var(--ink-3); }
-.movers[hidden] { display: none; }
-.movers-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
-.movers button { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.movers button:hover { color: #fff; text-decoration: underline; }
 .view-toggle button:disabled { opacity: 0.35; cursor: not-allowed; }
 .view-toggle button:disabled:hover { color: rgba(235, 245, 255, 0.62); }
 
@@ -588,9 +583,12 @@ i.slot-b { background: var(--slot-b); }
 body.is-moving :is(.hud-brand, .hud-telemetry, .hud-hint, .metric-row, .timeline, .card) {
   opacity: 0.2; transition: opacity 0.15s ease-out;
 }
-body.is-focus :is(.hud-brand, .hud-telemetry, .hud-hint, .metric-row, .timeline, .card, .epoch, .movers, .place-label) {
+body.is-focus :is(.hud-brand, .hud-telemetry, .hud-hint, .metric-row, .timeline, .card, .epoch, .place-label) {
   opacity: 0; visibility: hidden;
 }
+
+/* Focus mode keeps only the legend, dropped to where the tabs and timeline were */
+body.is-focus .hud-metrics :is(.metric-row, .timeline) { display: none; }
 
 /* "…" holds Range and Real/Nominal; a dot shows when either is on */
 .metric-options { display: inline-flex; gap: 6px; animation: peek-in 0.15s ease-out; }

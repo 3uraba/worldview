@@ -293,36 +293,6 @@ async function init() {
       cachedAt: state.panels.get(metric.id)?.cachedAt ?? null,
       when: timeline.year === null ? 'to latest reported year' : `${timeline.year - state.span}–${timeline.year}`,
     });
-    renderMovers(metric, view.snapshot);
-  }
-
-  /** Top three risers and fallers, each a link that selects and frames the country. */
-  function renderMovers(metric, snapshot) {
-    const el = $('movers');
-    el.replaceChildren();
-    el.hidden = !snapshot;
-    if (!snapshot) return;
-    const ranked = [...snapshot].sort((x, y) => y[1].value - x[1].value);
-    const group = (label, items) => {
-      const span = document.createElement('span');
-      span.className = 'movers-group';
-      span.append(label);
-      for (const [iso3, point] of items) {
-        const country = countries.get(iso3);
-        if (!country) continue;
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.textContent = `${country.name} ${formatChange(metric, point.value)}`;
-        button.title = `${point.fromYear}–${point.toYear}`;
-        button.addEventListener('click', () => {
-          selectCountry(country);
-          director.frame(...padBox(country.frameBox));
-        });
-        span.append(button);
-      }
-      return span;
-    };
-    el.append(group('▲', ranked.slice(0, 3)), group('▼', ranked.slice(-3).reverse()));
   }
 
   function recolor({ animate = true } = {}) {
@@ -332,7 +302,6 @@ async function init() {
       recolorChange(metric, { animate });
       return;
     }
-    renderMovers(metric, null);
     const entry = snapshotFor(metric, timeline.year);
     const scale = state.scales.get(metric.id);
     if (!entry || !scale) return;
