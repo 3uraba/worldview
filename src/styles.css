@@ -59,7 +59,9 @@ kbd {
 }
 
 #globe { position: fixed; inset: 0; }
-.cesium-widget-credits { opacity: 0.45; left: auto !important; right: var(--gutter) !important; bottom: 4px !important; font-size: 9px !important; }
+.cesium-widget-credits { opacity: 0.45; left: auto !important; right: var(--gutter) !important; bottom: 4px !important; font-size: 7px !important; }
+/* The Cesium ion logo stays shown (ion terms) but sits alone in the bottom-left corner */
+.cesium-widget-credits .cesium-credit-logoContainer { position: fixed; left: var(--gutter); bottom: 4px; }
 
 /* Viewport corner brackets */
 .frame { position: fixed; inset: 10px; pointer-events: none; z-index: 1; }
@@ -157,7 +159,7 @@ kbd {
 .legend-nodata i { width: 10px; height: 6px; background: var(--c); border: 1px solid var(--line); }
 
 .hud-hint {
-  left: calc(var(--gutter) + 8px); bottom: calc(var(--gutter) + 6px);
+  left: calc(var(--gutter) + 8px); bottom: calc(var(--gutter) + 14px);
   font: 12px var(--sans); color: var(--ink-3); white-space: nowrap;
 }
 .hud-hint kbd { font-size: 9px; }
