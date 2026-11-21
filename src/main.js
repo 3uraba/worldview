@@ -23,6 +23,7 @@ import { HubCard } from './ui/hub-card.js';
 import { TimelineBar } from './ui/timeline-bar.js';
 import { escapeHtml } from './ui/dom.js';
 import { ordinal } from './ui/format.js';
+import { trendFor, sparklinePath } from './ui/peek.js';
 import cities from './data/cities.json';
 
 const $ = (id) => document.getElementById(id);
@@ -536,21 +537,37 @@ async function init() {
     writeSharedView();
   }
 
-  // ── Peek: a click on a country first shows a small chip (name, value, year, rank); clicking
-  // it or pressing Enter opens the full card. With a card already open, clicks go straight to it.
+  // ── Peek (peek-stages-brief): a click on a country shows a small chip by it (name, value,
+  // year, rank, and a 10-year trend of real points). Clicking it, More, scrolling down or ↓
+  // expands it in place with all six metrics; a second click, Open or Enter opens the full
+  // card. With a card already open, clicks go straight to the card.
   const peekEl = $('peek');
+  const TREND_YEARS = 10;
+  const isSheet = () => window.matchMedia('(max-width: 640px)').matches;
   state.peek = null;
+  state.peekExpanded = false;
+  let peekAnchor = null;
   function showPeek(country, position) {
     state.peek = country;
+    state.peekExpanded = false;
+    peekAnchor = position;
     countries.setSelected('a', country.iso3);
+    renderPeek();
+  }
+  function renderPeek() {
+    const country = state.peek;
+    if (!country) return;
     const metric = active(state.metric);
+    const panel = state.panels.get(metric.id);
     let value = 'No data';
     let detail = '';
+    let trend = null;
     if (state.span) {
       const change = changeView(metric)?.snapshot.get(country.iso3);
       if (change) {
         value = formatChange(metric, change.value);
         detail = `${change.fromYear}→${change.toYear}`;
+        trend = trendFor(panel, metric, country.iso3, change.toYear, change.toYear - change.fromYear);
       }
     } else {
       const entry = snapshotFor(metric, timeline.year);
@@ -559,21 +576,66 @@ async function init() {
         value = `${metric.format(point.value)} <em>${point.year}</em>`;
         const rank = entry.ranks.get(country.iso3);
         detail = rank ? `${ordinal(rank)} of ${entry.ranks.size}` : '';
+        trend = trendFor(panel, metric, country.iso3, timeline.year, TREND_YEARS);
       }
     }
-    peekEl.innerHTML = `<b>${escapeHtml(country.name)}</b><span>${escapeHtml(state.span ? `${metric.label} change` : metric.label)}: ${value}</span>`
-      + `<small>${detail ? `${escapeHtml(detail)} · ` : ''}Open ›</small>`;
-    peekEl.setAttribute('aria-label', `${country.name}: open the full card`);
+    let trendHtml = '';
+    if (trend) {
+      const { d, first, last } = sparklinePath(trend.points, 216, 28);
+      const change = trend.change === null ? '' : `${formatChange(metric, trend.change)} `;
+      trendHtml = '<div class="peek-trend"><svg viewBox="0 0 216 28" aria-hidden="true">'
+        + `<path d="${d}"/><circle cx="${first[0]}" cy="${first[1]}" r="2"/><circle cx="${last[0]}" cy="${last[1]}" r="2"/></svg>`
+        + `<span>${escapeHtml(change)}<em>${trend.fromYear}–${trend.toYear}</em></span></div>`;
+    }
+    let gridHtml = '';
+    if (state.peekExpanded) {
+      const cells = METRICS.map(active).map((m) => {
+        const point = snapshotFor(m, timeline.year)?.snapshot.get(country.iso3);
+        const empty = timeline.year === null ? 'No data' : `No ${timeline.year} data`;
+        const shown = point ? `${escapeHtml(m.format(point.value))} <em>${point.year}</em>`
+          : `<i>${state.panels.has(m.id) ? empty : '···'}</i>`;
+        return `<div class="peek-cell${m.id === metric.id ? ' is-active' : ''}"><small>${escapeHtml(m.short)}</small><span>${shown}</span></div>`;
+      }).join('');
+      gridHtml = `<div class="peek-grid">${cells}</div>`;
+    }
+    peekEl.classList.toggle('is-expanded', state.peekExpanded);
+    peekEl.innerHTML = `<b>${escapeHtml(country.name)}</b>`
+      + `<span class="peek-value">${escapeHtml(state.span ? `${metric.label} change` : metric.label)}: ${value}${detail ? ` <em>· ${escapeHtml(detail)}</em>` : ''}</span>`
+      + trendHtml + gridHtml
+      + `<div class="peek-foot"><button type="button" data-peek="more">${state.peekExpanded ? 'Less ⌃' : 'More ⌄'}</button>`
+      + `<button type="button" data-peek="open">${state.peekExpanded ? 'Open card ›' : 'Open ›'}</button></div>`;
+    peekEl.setAttribute('aria-label', `${country.name}: ${state.peekExpanded ? 'open the full card' : 'show more'}`);
+    peekEl.setAttribute('aria-expanded', String(state.peekExpanded));
     peekEl.hidden = false;
-    const x = Math.min(position.x + 14, window.innerWidth - peekEl.offsetWidth - 12);
-    const y = Math.min(position.y + 14, window.innerHeight - peekEl.offsetHeight - 12);
+    placePeek();
+  }
+  function placePeek() {
+    if (!peekAnchor || isSheet()) return;
+    // Grows downward from the click; near the bottom edge it is pushed up just enough to fit.
+    const x = Math.min(peekAnchor.x + 14, window.innerWidth - peekEl.offsetWidth - 12);
+    const y = Math.min(peekAnchor.y + 14, window.innerHeight - peekEl.offsetHeight - 12);
     peekEl.style.setProperty('--x', `${Math.max(12, x)}px`);
     peekEl.style.setProperty('--y', `${Math.max(12, y)}px`);
+  }
+  function setPeekExpanded(expanded) {
+    if (!state.peek || state.peekExpanded === expanded) return;
+    state.peekExpanded = expanded;
+    renderPeek();
+    if (!expanded) return;
+    // The grid lists every metric; fetch the ones not loaded yet and fill them in.
+    const country = state.peek;
+    const missing = METRICS.map(active).filter((m) => !state.panels.has(m.id));
+    if (missing.length) {
+      Promise.allSettled(missing.map((m) => loadPanel(m))).then(() => {
+        if (state.peek === country && state.peekExpanded) renderPeek();
+      });
+    }
   }
   function hidePeek() {
     if (!state.peek) return;
     if (!state.a) countries.setSelected('a', null);
     state.peek = null;
+    state.peekExpanded = false;
     peekEl.hidden = true;
   }
   function openPeek() {
@@ -582,13 +644,50 @@ async function init() {
     hidePeek();
     setA(country);
   }
-  peekEl.addEventListener('click', openPeek);
-  peekEl.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      openPeek();
-    }
+  /** One step deeper: peek → expanded peek → full card. */
+  function stepPeek() {
+    if (state.peekExpanded) openPeek();
+    else setPeekExpanded(true);
+  }
+  // Phones: the peek is a bottom sheet; a swipe up goes one height up (peek → half → card),
+  // a swipe down goes one down, and below the peek height it closes.
+  let dragStart = null;
+  let swiped = false;
+  peekEl.addEventListener('pointerdown', (event) => {
+    swiped = false;
+    dragStart = isSheet() ? event.clientY : null;
   });
+  peekEl.addEventListener('pointerup', (event) => {
+    if (dragStart === null) return;
+    const dy = event.clientY - dragStart;
+    dragStart = null;
+    if (Math.abs(dy) < 40) return;
+    swiped = true;
+    if (dy < 0) stepPeek();
+    else if (state.peekExpanded) setPeekExpanded(false);
+    else hidePeek();
+  });
+  peekEl.addEventListener('click', (event) => {
+    if (swiped) { swiped = false; return; }
+    const action = event.target.closest('[data-peek]')?.dataset.peek;
+    if (action === 'more') setPeekExpanded(!state.peekExpanded);
+    else if (action === 'open') openPeek();
+    else stepPeek();
+  });
+  peekEl.addEventListener('keydown', (event) => {
+    const onButton = event.target.closest('[data-peek]');
+    if (event.key === 'Enter' || event.key === ' ') {
+      if (onButton) return; // the button's own click handles it
+      event.preventDefault();
+      stepPeek();
+    } else if (event.key === 'ArrowDown') { event.preventDefault(); setPeekExpanded(true); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); setPeekExpanded(false); }
+  });
+  peekEl.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    if (event.deltaY > 0) setPeekExpanded(true);
+    else if (event.deltaY < 0) setPeekExpanded(false);
+  }, { passive: false });
   // The chip sits at a screen position, so it goes away once the globe moves under it.
   viewer.camera.moveStart.addEventListener(() => hidePeek());
 
@@ -838,7 +937,7 @@ async function init() {
     const key = event.key.toLowerCase();
 
     if (key === 'enter' && state.peek && event.target === document.body) {
-      openPeek();
+      stepPeek();
       return;
     }
     if (key === 'escape') {
