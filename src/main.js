@@ -109,7 +109,13 @@ async function init() {
   });
   const hud = new Hud(viewer);
   const marker = new UserMarker(viewer);
-  tiles.onVisibilityChange((visible) => marker.setSurface(visible));
+  tiles.onVisibilityChange((visible) => {
+    // The tiles carry their own ground, which in many cities sits below the ellipsoid (New York
+    // is ~30 m under it). Left on, the globe's surface covers those streets and only tall
+    // buildings poke through, so hide it while the city is shown.
+    viewer.scene.globe.show = !visible;
+    marker.setSurface(visible);
+  });
   tiles.init();
   const qualityToast = $('quality-toast');
   let toastTimer = 0;
