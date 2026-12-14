@@ -7,6 +7,7 @@
 **The world economy on a 3D globe: 35 years of history and live market hubs.**
 
 [![Live demo](https://img.shields.io/badge/live%20demo-worldview.y3uraba.workers.dev-5fd4ff?style=flat-square)](https://worldview.y3uraba.workers.dev)
+[![Test](https://github.com/3uraba/worldview/actions/workflows/test.yml/badge.svg)](https://github.com/3uraba/worldview/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-e6f4fb?style=flat-square)](LICENSE)
 [![CesiumJS](https://img.shields.io/badge/CesiumJS-1.147-2a7ab0?style=flat-square)](https://cesium.com/platform/cesiumjs/)
 [![Vite](https://img.shields.io/badge/Vite-8-7b5cff?style=flat-square)](https://vite.dev)
