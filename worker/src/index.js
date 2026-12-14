@@ -65,7 +65,9 @@ export default {
       }
       return json({ error: 'Not found' }, 404, cors);
     } catch (error) {
-      return json({ error: error.message }, 502, cors);
+      // Details go to the Worker logs, never to the visitor.
+      console.error(error);
+      return json({ error: 'Upstream error' }, 502, cors);
     }
   },
 
@@ -226,18 +228,41 @@ export function cleanSeries(rows, interval) {
 
 const avKey = ({ id, interval }) => `av:${id}:${interval}`;
 
+/** latest, YYYY-12-31 from 1990 to last year, or YYYY-MM-DD.. starting no more than 31 days ago. */
+export function fxPathAllowed(path, now = Date.now()) {
+  if (path === 'latest') return true;
+  const yearEnd = /^(\d{4})-12-31$/.exec(path);
+  if (yearEnd) {
+    const y = Number(yearEnd[1]);
+    return y >= 1990 && y < new Date(now).getUTCFullYear();
+  }
+  const range = /^(\d{4}-\d{2}-\d{2})\.\.$/.exec(path);
+  if (range) {
+    const start = Date.parse(`${range[1]}T00:00:00Z`);
+    return Number.isFinite(start) && start <= now && now - start <= 31 * 86_400_000;
+  }
+  return false;
+}
+
 // ── FX proxy ─────────────────────────────────────────────────────────────
 
 async function fx(url, env, cors) {
   const path = url.pathname.slice('/fx/'.length);
-  if (!/^[\w.\-]+$/.test(path)) return json({ error: 'Bad FX path' }, 400, cors);
-  const upstream = `https://api.frankfurter.dev/v1/${path}${url.search}`;
+  // Only the requests the site makes, so nobody can use this as an open proxy or fill the cache
+  // with endless distinct keys: latest, a year-end date, or a range starting in the last 31 days, base USD.
+  if (!fxPathAllowed(path)) return json({ error: 'Bad FX path' }, 400, cors);
+  const params = new URLSearchParams(url.search);
+  if ([...params.keys()].some((k) => k !== 'base') || (params.has('base') && params.get('base') !== 'USD')) {
+    return json({ error: 'Bad FX query' }, 400, cors);
+  }
+  const search = params.has('base') ? '?base=USD' : '';
+  const upstream = `https://api.frankfurter.dev/v1/${path}${search}`;
   // A fixed past date never changes; "latest" and open-ended ranges do.
   const isHistorical = /^\d{4}-\d{2}-\d{2}$/.test(path) && path < new Date().toISOString().slice(0, 10);
   const ttl = isHistorical ? FX_HISTORY_TTL : FX_LIVE_TTL;
 
   const store = createStore(env);
-  const key = `fx:${path}${url.search}`;
+  const key = `fx:${path}${search}`;
   const cached = await store.get(key);
   if (cached && Date.now() - cached.fetchedAt < ttl) {
     return json(cached.body, 200, { ...cors, 'Cache-Control': `public, max-age=${Math.round(ttl / 1000)}` });
@@ -248,7 +273,8 @@ async function fx(url, env, cors) {
     return json({ error: `Frankfurter returned ${response.status}` }, 502, cors);
   }
   const body = await response.json();
-  await store.put(key, { fetchedAt: Date.now(), body });
+  // A full KV quota shouldn't break the feature: serve the fresh copy uncached.
+  await store.put(key, { fetchedAt: Date.now(), body }).catch(() => {});
   return json(body, 200, { ...cors, 'Cache-Control': `public, max-age=${Math.round(ttl / 1000)}` });
 }
 

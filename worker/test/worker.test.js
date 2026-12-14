@@ -73,6 +73,23 @@ test('fx proxies to Frankfurter and rejects odd paths', async () => {
   assert.equal(calls[0], 'https://api.frankfurter.dev/v1/latest?base=USD');
   assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*');
   assert.equal((await get('/api/fx/a%2F..%2Fsecret')).status, 400);
+  assert.equal((await get('/api/fx/latest?base=USD&x=1')).status, 400);
+  assert.equal((await get('/api/fx/latest?base=EUR')).status, 400);
+  assert.equal((await get('/api/fx/1985-12-31?base=USD')).status, 400);
+  assert.equal((await get('/api/fx/2001-06-15?base=USD')).status, 400);
+  assert.equal((await get('/api/fx/2000-01-01..?base=USD')).status, 400);
+  assert.equal((await get('/api/fx/2001-12-31?base=USD')).status, 200);
+});
+
+test('fx allows only the paths the site uses', async () => {
+  const { fxPathAllowed } = await import('../src/index.js');
+  const now = Date.parse('2026-12-14T12:00:00Z');
+  assert.equal(fxPathAllowed('latest', now), true);
+  assert.equal(fxPathAllowed('2025-12-31', now), true);
+  assert.equal(fxPathAllowed('2026-12-31', now), false);
+  assert.equal(fxPathAllowed('2026-12-02..', now), true);
+  assert.equal(fxPathAllowed('2026-10-01..', now), false);
+  assert.equal(fxPathAllowed('..', now), false);
 });
 
 test('quota error stops the refresh run after the first call', async () => {
